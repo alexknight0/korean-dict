@@ -231,6 +231,7 @@ async function search(q) {
   const isLatin = /^[a-z\s'.,-]+$/i.test(query);
   const key = Dict.toKey(query);
   try {
+    if (HAN_ONLY.test(query)) return await searchHanja(query, token);
     if (isLatin) {
       const rows = await Dict.english(query, !showOd());
       if (token !== searchToken) return;
@@ -831,6 +832,7 @@ function odSection(words, key, hasKr) {
 }
 
 const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{3ffff}]/u;
+const HAN_ONLY = /^[\s\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{3ffff}]+$/u;
 const HANJA_SHOWN = 8; // hanja words shown before "N more"
 
 /** Distinct hanja spellings on the page: [{text, word, gloss?}], 기초사전 first. */
@@ -1051,7 +1053,7 @@ async function showEntry(key) {
 // ------------------------------------------------------------------ hanja page
 
 /** #h=<char>: the character's readings and meaning, then the words written with it. */
-async function showHanja(ch) {
+async function showHanja(ch, typed = false) {
   document.body.classList.remove("idle");
   $("#credit").hidden = false;
   $("#credit").open = false;
@@ -1060,7 +1062,7 @@ async function showHanja(ch) {
   entryEl.hidden = false;
   setChildren(entryEl);
   document.title = ch + " - 사전";
-  if (document.activeElement !== input) input.value = "";
+  if (!typed && document.activeElement !== input) input.value = "";
   setStatus("Loading…");
   try {
     const [info, words] = await Promise.all([Dict.hanja([ch]), Dict.hanjaWords(ch)]);
@@ -1091,6 +1093,24 @@ async function showHanja(ch) {
   } catch (err) {
     setStatus("Failed to load: " + err.message);
   }
+}
+
+/** Typed hanja: one character opens its hanja page; several list the words spelled with them. */
+async function searchHanja(query, token) {
+  const chars = Array.from(query.replace(/\s+/g, ""));
+  if (chars.length === 1) {
+    showHanja(chars[0], true);
+    return;
+  }
+  const spelled = chars.join("");
+  const words = await Dict.hanjaWords(chars[0]);
+  if (token !== searchToken) return;
+  const rows = words ? words.r.filter((r) => r[2].includes(spelled) && (showOd() || r.length > 4)) : [];
+  showList(
+    el("ul", { class: "hanja-chars" }, chars.filter((c, i) => chars.indexOf(c) === i).map((c) => el("li", null, el("a", { class: "hz", href: hanjaHref(c) }, c)))),
+    el("h2", null, rows.length ? `Words written ${spelled}` : `No words written ${spelled}`),
+    rows.length ? el("ul", { class: "results hanja-words" }, rows.map(([key, disp, spelling, gloss, level]) => resultItem(key, disp, gloss, level, spelling))) : null
+  );
 }
 
 // ------------------------------------------------------------------ routing

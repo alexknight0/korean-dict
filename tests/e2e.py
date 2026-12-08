@@ -211,6 +211,19 @@ def main():
         page.wait_for_selector("ul.hanja-words li")
         print("   hanja page ok:", hw[:6])
 
+        # typed hanja: one char opens its hanja page (box keeps the text), several list words
+        page.goto(base + "#q=" + "%E5%A4%A7")
+        page.wait_for_selector("ul.hanja-words li")
+        assert page.inner_text(".hanja-title h1") == "大"
+        assert page.input_value("#q") == "大"
+        page.goto(base + "#q=" + "%E5%A4%A7%E5%AD%B8")
+        page.wait_for_selector("h2 >> text=Words written 大學")
+        hw = page.locator("#results ul.hanja-words .hw").all_inner_texts()
+        assert "대학" in hw, hw
+        notes = page.locator("#results ul.hanja-words .note").all_inner_texts()
+        assert notes and all("大學" in s for s in notes), [n for n in notes if "大學" not in n][:5]
+        print("   typed hanja ok:", hw[:5])
+
         # root page (기특 = root of 기특하다) shows the full word's English; Naver links
         page.goto(base + "#w=기특")
         page.wait_for_selector(".root-word .en")
