@@ -1040,6 +1040,7 @@ body.chat-open {
   flex: 1;
   min-width: 0;
   max-height: 160px;
+  overflow-y: hidden;
   resize: none;
   padding: 9px 12px;
   border: 1px solid var(--line);

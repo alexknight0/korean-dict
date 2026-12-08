@@ -79,6 +79,16 @@ def main():
         assert page.locator("#chat-fab").is_hidden()
         assert "먹다" in page.inner_text(".chat-title")
         assert page.locator(".chat-chip").count() == 3
+        no_bar = "() => { const f = document.querySelector('.chat-input'); return f.scrollHeight <= f.clientHeight; }"
+        assert page.evaluate(no_bar), "empty box has a scroll bar"
+        page.fill(".chat-input", "line one\nline two\nline three")
+        page.dispatch_event(".chat-input", "input")
+        assert page.evaluate(no_bar), "3 lines have a scroll bar"
+        page.fill(".chat-input", "\n".join(["x"] * 12))
+        page.dispatch_event(".chat-input", "input")
+        assert page.evaluate("document.querySelector('.chat-input').getBoundingClientRect().height") <= 160
+        page.fill(".chat-input", "")
+        page.dispatch_event(".chat-input", "input")
         bar = page.locator(".chat-bar").bounding_box()
         assert bar["y"] + bar["height"] == 844 and page.locator(".chat-form").bounding_box()["y"] < bar["y"], bar  # bar at the bottom
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")

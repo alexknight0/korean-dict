@@ -116,9 +116,16 @@ const chatUI = (() => {
       send(field.value);
     }
   });
+  // Grows with the text up to 160px. The box is border-box, so the borders are added to the
+  // content height (without them it is 2px short and shows a scroll bar); the bar only appears
+  // once the text is taller than the cap.
+  const MAX_FIELD = 160;
   const grow = () => {
     field.style.height = "auto";
-    field.style.height = Math.min(field.scrollHeight, 160) + "px";
+    const borders = field.offsetHeight - field.clientHeight;
+    const want = field.scrollHeight + borders;
+    field.style.height = Math.min(want, MAX_FIELD) + "px";
+    field.style.overflowY = want > MAX_FIELD ? "auto" : "hidden";
   };
   field.addEventListener("input", grow);
 
@@ -296,6 +303,7 @@ const chatUI = (() => {
     history.pushState({ chat: true }, "");
     pushed = true;
     showConversation();
+    grow();
     if (finePointer.matches) field.focus();
   }
 
