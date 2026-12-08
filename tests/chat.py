@@ -71,13 +71,21 @@ def main():
         page.wait_for_selector("#entry h1")
         assert page.locator("#chat-fab").is_visible()
         assert page.locator("#chat").is_hidden()
+        fab = page.locator("#chat-fab").bounding_box()
+        assert fab["x"] > 300, fab  # bottom right; the attribution pill is bottom left
         page.click("#chat-fab")
         box = page.locator("#chat").bounding_box()
         assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
         assert page.locator("#chat-fab").is_hidden()
         assert "먹다" in page.inner_text(".chat-title")
         assert page.locator(".chat-chip").count() == 3
+        bar = page.locator(".chat-bar").bounding_box()
+        assert bar["y"] + bar["height"] == 844 and page.locator(".chat-form").bounding_box()["y"] < bar["y"], bar  # bar at the bottom
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#chat", state="hidden")
+        page.screenshot(path="/tmp/korean-dict-chat-fab.png")
+        page.click("#chat-fab")
         print("1/6 button opens a full-screen chat with suggestions")
 
         # 2. First send: sign in, then ask for a key, then the streamed answer.

@@ -147,11 +147,11 @@ body.idle #q {
   border-color: rgba(251, 250, 247, 0.5);
 }
 
-/* Attribution: small collapsed pill pinned bottom-right (above the bottom
+/* Attribution: small collapsed pill pinned bottom-left (above the bottom
    search bar on phones); it opens upwards. */
 #credit {
   position: fixed;
-  right: 12px;
+  left: 12px;
   bottom: 12px;
   z-index: 2;
   max-width: min(360px, calc(100vw - 24px));
@@ -164,7 +164,6 @@ body.idle #q {
 }
 #credit summary {
   cursor: pointer;
-  margin-left: auto;
   width: max-content;
 }
 #credit p {
@@ -864,7 +863,7 @@ mark.hl {
 /* ---------------------------------------------------------------- chat (chat.js) */
 #chat-fab {
   position: fixed;
-  left: 12px;
+  right: 12px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   z-index: 4;
   width: 48px;
@@ -1148,3 +1147,18 @@ body.chat-open {
 }
 .prompt-setting .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 0.85rem; cursor: pointer; text-decoration: underline; }
 #settings { max-height: calc(100dvh - 32px); overflow-y: auto; }
+
+/* "Search bar at the bottom" setting, on phones: the chat's bar (history, title, new, close)
+   sits at the bottom too, under the message box, within thumb reach. */
+@media (max-width: 640px) {
+  body.bottom-bar #chat {
+    padding-top: env(safe-area-inset-top);
+  }
+  body.bottom-bar #chat .chat-bar {
+    order: 3;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+  body.bottom-bar #chat .chat-form {
+    padding-bottom: 8px;
+  }
+}
