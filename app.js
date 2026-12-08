@@ -75,7 +75,8 @@ const hasPos = (pos) => pos && pos !== "품사 없음" && pos !== "품사없음"
 // bottomBar, off by default: on phones, the search bar rests at the bottom of the
 // screen (see updateBar). Alex relies on it; most people won't want it.
 const SETTINGS_KEY = "korean-dict-settings";
-const DEFAULT_SETTINGS = { koreanOnly: false, bottomBar: false };
+// chatPrompt: the chat's instructions to Gemini; "" = the default (chat.js DEFAULT_CHAT_PROMPT).
+const DEFAULT_SETTINGS = { koreanOnly: false, bottomBar: false, chatPrompt: "" };
 
 function loadSettings() {
   try {

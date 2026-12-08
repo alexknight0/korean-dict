@@ -44,7 +44,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
-        ctx.add_init_script("localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
+        ctx.add_init_script("localStorage.getItem('korean-dict-settings') || localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
         page = ctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: m.type == "error" and errors.append(m.text))
@@ -137,6 +137,31 @@ def main():
         page.wait_for_selector("#chat", state="hidden")
         page.wait_for_function("location.hash.startsWith('#q=')")
         print("5/6 back closes, reopen resumes, Korean link searches")
+
+        # 6a. Settings -> Chat instructions: shows the default, a custom prompt reaches Gemini, reset restores.
+        page.click("#settings-btn")
+        assert "Korean tutor" in page.input_value("#set-chat-prompt")
+        page.fill("#set-chat-prompt", "Answer only in pirate speak.")
+        page.keyboard.press("Escape")
+        page.click("#chat-fab") if page.locator("#chat").is_hidden() else None
+        page.click('[aria-label="New chat"]')
+        page.fill(".chat-input", "custom")
+        page.click(".chat-send")
+        page.wait_for_function("!document.querySelector('#chat.busy')")
+        system = calls[-1][1]["systemInstruction"]["parts"][0]["text"]
+        assert system.startswith("Answer only in pirate speak.") and "currently looking at" in system, system[:200]
+        page.reload()
+        page.click("#settings-btn")
+        assert page.input_value("#set-chat-prompt") == "Answer only in pirate speak."
+        page.click("#reset-chat-prompt")
+        assert "Korean tutor" in page.input_value("#set-chat-prompt")
+        assert json.loads(page.evaluate("localStorage.getItem('korean-dict-settings')"))["chatPrompt"] == ""
+        page.screenshot(path="/tmp/korean-dict-chat-settings.png")
+        page.keyboard.press("Escape")
+        page.goto(base + "#q=먹")
+        page.wait_for_selector("#results ul.results li a")
+        page.click("#chat-fab")
+        print("6a/6 custom chat instructions in Settings")
 
         # 6. Fallback to another model; bad key shows the key form; wide screen = side panel.
         page.goto(base + "#q=먹")

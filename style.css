@@ -1138,3 +1138,13 @@ body.chat-open {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+.prompt-setting { cursor: default; margin-top: 16px; }
+.prompt-setting > span { display: block; width: 100%; }
+#set-chat-prompt {
+  display: block; width: 100%; margin: 8px 0 4px; padding: 8px 10px; resize: vertical;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--tag-bg); color: var(--fg);
+  font: inherit; font-size: 0.9rem; line-height: 1.4;
+}
+.prompt-setting .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 0.85rem; cursor: pointer; text-decoration: underline; }
+#settings { max-height: calc(100dvh - 32px); overflow-y: auto; }

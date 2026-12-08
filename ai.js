@@ -297,6 +297,7 @@ export async function define(query, key, onRetry) {
 
 // ------------------------------------------------------------------ chat
 
+// Default chat instructions; chat.js shows the same text in Settings (keep them in sync).
 const CHAT_SYSTEM =
   "You are a friendly, concise Korean tutor inside a Korean–English dictionary website. The user is an English " +
   "speaker learning Korean. Answer in English, with Korean examples in Hangul (add a short English translation). " +
@@ -309,8 +310,9 @@ const CHAT_HISTORY_LIMIT = 30; // messages sent with each request
     `context`: what the user is looking at on the page (may be ""). Calls onText(fullTextSoFar)
     as the reply arrives. Falls through GEMINI_MODELS like generate() when a model is
     overloaded or silent, as long as no text has arrived yet. Returns {text, model}. */
-export async function chatStream(history, context, key, onText, onRetry = () => {}, stopSignal = null) {
-  const system = context ? `${CHAT_SYSTEM}\n\nThe user is currently looking at this page of the dictionary:\n${context}` : CHAT_SYSTEM;
+export async function chatStream(history, context, key, onText, onRetry = () => {}, stopSignal = null, instructions = "") {
+  const base = instructions.trim() || CHAT_SYSTEM; // the user's own prompt (Settings), else the default
+  const system = context ? `${base}\n\nThe user is currently looking at this page of the dictionary:\n${context}` : base;
   const contents = history.slice(-CHAT_HISTORY_LIMIT).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
   let lastError = null;
   for (const [i, model] of GEMINI_MODELS.entries()) {

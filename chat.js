@@ -10,6 +10,26 @@ const CHATS_MAX = 60;
 const CONTEXT_CHARS = 5000; // page text sent as context
 const CARET_IDLE_MS = 1000; // caret hides when no words arrive for this long
 
+// The default instructions (same text as CHAT_SYSTEM in ai.js, which is used when the
+// setting is empty). Editable in Settings -> "Chat instructions" (settings.chatPrompt).
+const DEFAULT_CHAT_PROMPT =
+  "You are a friendly, concise Korean tutor inside a Korean–English dictionary website. The user is an English " +
+  "speaker learning Korean. Answer in English, with Korean examples in Hangul (add a short English translation). " +
+  "Keep answers short unless asked for more. Use plain text with only **bold** and '- ' bullet lists, no tables or " +
+  "headings. If you are not sure about something, say so instead of guessing.";
+
+// Settings dialog: the textarea shows the prompt in use; saving the default text stores "".
+{
+  const box = $("#set-chat-prompt");
+  const prompt = () => settings.chatPrompt.trim() || DEFAULT_CHAT_PROMPT;
+  $("#settings-btn").addEventListener("click", () => (box.value = prompt()));
+  box.addEventListener("input", () => saveSetting("chatPrompt", box.value.trim() === DEFAULT_CHAT_PROMPT ? "" : box.value));
+  $("#reset-chat-prompt").addEventListener("click", () => {
+    saveSetting("chatPrompt", "");
+    box.value = DEFAULT_CHAT_PROMPT;
+  });
+}
+
 const chatUI = (() => {
   // ---------------------------------------------------------------- storage
   function loadChats() {
@@ -375,7 +395,8 @@ const chatUI = (() => {
           idle = setTimeout(() => node.isConnected && paint(node, { role: "model", text: partial }), CARET_IDLE_MS);
         },
         (note) => node.isConnected && setChildren(node, thinking(note)),
-        stopper.signal
+        stopper.signal,
+        settings.chatPrompt
       );
       clearTimeout(idle);
       conv.messages.push({ role: "model", text, ...(stopped ? { stopped: true } : {}) });
