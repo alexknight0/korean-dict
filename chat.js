@@ -1,0 +1,417 @@
+// Chat with Gemini (Alex, 2026-11-06): a floating ✦ button opens a chat that knows which
+// page you are on (the entry, the search list or the hanja page is sent as context).
+// Phones: full screen; wide screens: a side panel. Conversations are saved in
+// localStorage ("korean-dict-chats") and listed under the history button.
+// A classic script loaded after app.js: it uses app.js's el(), setChildren(), loadAI()
+// and the other top-level helpers. The Firebase SDK/ai.js load on the first send only.
+
+const CHATS_KEY = "korean-dict-chats";
+const CHATS_MAX = 60;
+const CONTEXT_CHARS = 5000; // page text sent as context
+
+const chatUI = (() => {
+  // ---------------------------------------------------------------- storage
+  function loadChats() {
+    try {
+      const chats = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
+      return Array.isArray(chats) ? chats : [];
+    } catch {
+      return [];
+    }
+  }
+  function saveChats(chats) {
+    chats.sort((a, b) => b.at - a.at);
+    localStorage.setItem(CHATS_KEY, JSON.stringify(chats.slice(0, CHATS_MAX)));
+  }
+  let chats = loadChats();
+  let current = null; // the open conversation {id, title, at, ctx: {hash, label, text}, messages: [{role, text}]}
+  let busy = false;
+
+  function persist() {
+    if (!current.messages.length) return;
+    chats = chats.filter((c) => c.id !== current.id);
+    current.at = Date.now();
+    chats.push(current);
+    saveChats(chats);
+  }
+
+  // ---------------------------------------------------------------- page context
+  const textOf = (node) => (node ? node.innerText.replace(/\n{3,}/g, "\n\n").trim().slice(0, CONTEXT_CHARS) : "");
+  function pageContext() {
+    const hash = location.hash;
+    const params = new URLSearchParams(hash.slice(1));
+    if (params.has("h")) return { hash, label: "Hanja " + (Array.from(params.get("h"))[0] || ""), text: textOf(entryEl) };
+    if (params.has("w")) {
+      const title = entryEl.querySelector("h1")?.textContent.trim() || params.get("w");
+      return { hash, label: title, text: textOf(entryEl) };
+    }
+    if (params.has("q")) {
+      const q = params.get("q");
+      return { hash, label: "Search: " + q, text: `Search results for "${q}":\n` + textOf(resultsEl) };
+    }
+    return { hash: "", label: "Dictionary", text: "" };
+  }
+
+  // ---------------------------------------------------------------- DOM
+  const fab = el(
+    "button",
+    { id: "chat-fab", type: "button", "aria-label": "Chat with Gemini", title: "Chat with Gemini", onpointerdown: () => loadAI().catch(() => {}), onclick: () => open() },
+    "✦"
+  );
+  const titleEl = el("div", { class: "chat-title" });
+  const historyBtn = el("button", { type: "button", class: "chat-btn", "aria-label": "Conversation history", title: "History", onclick: () => toggleHistory() }, "☰");
+  const newBtn = el("button", { type: "button", class: "chat-btn", "aria-label": "New chat", title: "New chat", onclick: () => newChat() }, "+");
+  const closeBtn = el("button", { type: "button", class: "chat-btn", "aria-label": "Close chat", title: "Close", onclick: () => close() }, "✕");
+  const log = el("div", { class: "chat-log", "aria-live": "polite" });
+  const historyEl = el("div", { class: "chat-history", hidden: true });
+  const field = el("textarea", {
+    class: "chat-input",
+    rows: "1",
+    placeholder: "Ask Gemini…",
+    enterkeyhint: "send",
+    autocomplete: "off",
+    autocapitalize: "off",
+    spellcheck: "false",
+    "aria-label": "Message",
+  });
+  const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send" }, "↑");
+  const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
+  const panel = el(
+    "div",
+    { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true },
+    el("div", { class: "chat-bar" }, historyBtn, titleEl, newBtn, closeBtn),
+    log,
+    historyEl,
+    form
+  );
+  document.body.append(fab, panel);
+
+  const finePointer = matchMedia("(pointer: fine)");
+  field.addEventListener("keydown", (e) => {
+    // Enter sends with a mouse and keyboard; on a phone it adds a line (Send button sends).
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && finePointer.matches) {
+      e.preventDefault();
+      send(field.value);
+    }
+  });
+  const grow = () => {
+    field.style.height = "auto";
+    field.style.height = Math.min(field.scrollHeight, 160) + "px";
+  };
+  field.addEventListener("input", grow);
+
+  // ---------------------------------------------------------------- rendering
+  const HANGUL = /[\uac00-\ud7a3]+/g;
+
+  /** Text with **bold**, `code` and Hangul runs (linked to a search for them). */
+  function inline(text) {
+    const out = [];
+    const re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+    let i = 0;
+    let m;
+    const plain = (s) => {
+      let j = 0;
+      let h;
+      HANGUL.lastIndex = 0;
+      while ((h = HANGUL.exec(s))) {
+        if (h.index > j) out.push(s.slice(j, h.index));
+        out.push(el("a", { class: "chat-ko", href: "#q=" + encodeURIComponent(h[0]) }, h[0]));
+        j = h.index + h[0].length;
+      }
+      if (j < s.length) out.push(s.slice(j));
+    };
+    while ((m = re.exec(text))) {
+      plain(text.slice(i, m.index));
+      if (m[1] != null) out.push(el("b", null, inline(m[1])));
+      else out.push(el("code", null, m[2]));
+      i = m.index + m[0].length;
+    }
+    plain(text.slice(i));
+    return out;
+  }
+
+  /** Paragraphs and "- " bullet lists. */
+  function blocks(text) {
+    const out = [];
+    let list = null;
+    for (const line of text.split("\n")) {
+      const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+      if (bullet) {
+        if (!list) out.push((list = el("ul")));
+        list.append(el("li", null, inline(bullet[1])));
+        continue;
+      }
+      list = null;
+      if (line.trim()) out.push(el("p", null, inline(line.replace(/^#+\s*/, ""))));
+    }
+    return out;
+  }
+
+  function bubble(message) {
+    const node = el("div", { class: "chat-msg " + (message.role === "user" ? "user" : "model") });
+    paint(node, message);
+    return node;
+  }
+  function paint(node, message) {
+    setChildren(node, message.role === "user" ? el("p", null, message.text) : blocks(message.text));
+  }
+
+  const scrollDown = () => (log.scrollTop = log.scrollHeight);
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+
+  const SUGGESTIONS = {
+    entry: ["Explain how this is used", "Give me example sentences", "How is it different from similar words?"],
+    search: ["What did I probably mean?", "Which of these should I learn first?"],
+    home: ["Explain 은/는 vs 이/가", "How do I choose between 아/어서 and (으)니까?"],
+  };
+
+  function showConversation() {
+    historyEl.hidden = true;
+    log.hidden = false;
+    form.hidden = false;
+    setChildren(titleEl, el("b", null, current.ctx.label), current.ctx.hash ? el("small", null, "Gemini can see this page") : null);
+    if (!current.messages.length) {
+      const kind = /^#w=|^#h=/.test(current.ctx.hash) ? "entry" : current.ctx.hash ? "search" : "home";
+      setChildren(
+        log,
+        el("p", { class: "chat-empty" }, kind === "home" ? "Ask anything about Korean." : `Ask about ${current.ctx.label}.`),
+        el(
+          "div",
+          { class: "chat-suggest" },
+          SUGGESTIONS[kind].map((s) => el("button", { type: "button", class: "chat-chip", onclick: () => send(s) }, s))
+        )
+      );
+    } else {
+      setChildren(log, current.messages.map(bubble));
+    }
+    scrollDown();
+  }
+
+  function toggleHistory() {
+    if (!historyEl.hidden) return showConversation();
+    chats = loadChats();
+    historyEl.hidden = false;
+    log.hidden = true;
+    form.hidden = true;
+    setChildren(titleEl, el("b", null, "History"));
+    const rows = chats.map((c) =>
+      el(
+        "div",
+        { class: "chat-hrow" },
+        el(
+          "button",
+          {
+            type: "button",
+            class: "chat-hmain",
+            onclick: () => {
+              current = c;
+              showConversation();
+            },
+          },
+          el("span", { class: "chat-htitle" }, c.title),
+          el("small", null, `${c.ctx.label} · ${when(c.at)}`)
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            class: "chat-btn chat-hdel",
+            "aria-label": "Delete conversation",
+            title: "Delete",
+            onclick: () => {
+              chats = chats.filter((x) => x.id !== c.id);
+              saveChats(chats);
+              if (current && current.id === c.id) current = freshChat(pageContext());
+              toggleHistoryRefresh();
+            },
+          },
+          "🗑"
+        )
+      )
+    );
+    setChildren(historyEl, rows.length ? rows : el("p", { class: "chat-empty" }, "No conversations yet."));
+  }
+  const toggleHistoryRefresh = () => {
+    historyEl.hidden = true;
+    toggleHistory();
+  };
+
+  function when(t) {
+    const d = new Date(t);
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString([], { day: "numeric", month: "short" });
+  }
+
+  // ---------------------------------------------------------------- opening and closing
+  const freshChat = (ctx) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "New chat", at: Date.now(), ctx, messages: [] });
+  let pendingHref = null;
+  let pushed = false;
+
+  function newChat() {
+    if (busy) return;
+    current = freshChat(pageContext());
+    showConversation();
+    field.focus();
+  }
+
+  function open() {
+    if (!panel.hidden) return;
+    const ctx = pageContext();
+    chats = loadChats();
+    // Back to the last conversation about this same page, if there is one.
+    if (!current || current.ctx.hash !== ctx.hash) current = chats.find((c) => c.ctx.hash === ctx.hash && c.messages.length) || freshChat(ctx);
+    else if (!current.messages.length) current = freshChat(ctx);
+    panel.hidden = false;
+    document.body.classList.add("chat-open");
+    history.pushState({ chat: true }, "");
+    pushed = true;
+    showConversation();
+    if (finePointer.matches) field.focus();
+  }
+
+  /** Closes the chat; `href` (a #link tapped inside it) is opened afterwards. */
+  function close(href) {
+    if (panel.hidden) return;
+    pendingHref = href || null;
+    if (pushed) history.back(); // popstate below hides it
+    else hide();
+  }
+  function hide() {
+    panel.hidden = true;
+    pushed = false;
+    document.body.classList.remove("chat-open");
+    if (pendingHref) {
+      const href = pendingHref;
+      pendingHref = null;
+      location.hash = href;
+    }
+  }
+  window.addEventListener("popstate", () => {
+    if (!panel.hidden && pushed) hide();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden) close();
+  });
+  log.addEventListener("click", (e) => {
+    const a = e.target.closest("a.chat-ko");
+    if (!a) return;
+    e.preventDefault();
+    close(a.getAttribute("href"));
+  });
+
+  // ---------------------------------------------------------------- sending
+  function setBusy(on) {
+    busy = on;
+    sendBtn.disabled = on;
+    newBtn.disabled = on;
+    panel.classList.toggle("busy", on);
+  }
+
+  async function send(raw) {
+    const text = raw.trim();
+    if (!text || busy) return;
+    if (!current.messages.length) current.title = text.length > 48 ? text.slice(0, 47) + "…" : text;
+    current.messages.push({ role: "user", text });
+    field.value = "";
+    grow();
+    persist();
+    if (current.messages.length === 1) log.replaceChildren();
+    log.append(bubble(current.messages.at(-1)));
+    scrollDown();
+    await reply();
+  }
+
+  /** Sends the conversation so far to Gemini and streams the answer into a new bubble. */
+  async function reply() {
+    setBusy(true);
+    const conv = current;
+    const node = el("div", { class: "chat-msg model" }, el("p", { class: "chat-wait" }, "Loading…"));
+    log.append(node);
+    scrollDown();
+    const fail = (message, retry = true) => {
+      setChildren(node, el("p", { class: "error" }, message, " ", retry ? el("button", { class: "link", type: "button", onclick: () => (node.remove(), reply()) }, "Try again") : null));
+      scrollDown();
+    };
+    let user = null;
+    try {
+      const ai = await loadAI();
+      user = await ai.currentUser();
+      if (!user) {
+        setChildren(node, el("p", { class: "chat-wait" }, "Signing in…"));
+        user = await ai.signIn();
+      }
+      const key = await ai.getKey(user);
+      if (!key) {
+        setBusy(false);
+        return keyForm(node, user);
+      }
+      setChildren(node, el("p", { class: "chat-wait" }, "Asking Gemini…"));
+      const history = conv.messages.map((m) => ({ role: m.role, text: m.text }));
+      const { text } = await ai.chatStream(
+        history,
+        conv.ctx.text,
+        key,
+        (partial) => {
+          if (current !== conv || !node.isConnected) return;
+          const stick = nearBottom();
+          paint(node, { role: "model", text: partial });
+          if (stick) scrollDown();
+        },
+        (note) => node.isConnected && setChildren(node, el("p", { class: "chat-wait" }, note))
+      );
+      conv.messages.push({ role: "model", text });
+      current = conv;
+      persist();
+      if (node.isConnected) paint(node, conv.messages.at(-1));
+    } catch (err) {
+      const code = err.code || "";
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") fail("Sign-in was cancelled.");
+      else if (err.name === "BadKeyError") keyForm(node, user, "Gemini didn't accept the key: " + err.message);
+      else if (code === "permission-denied") fail("Chat only works with the site owner's Google account.", false);
+      else if (code === "auth/popup-blocked") fail("The sign-in popup was blocked. Allow popups for this site and try again.");
+      else fail("Chat failed: " + err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Asks for a Gemini API key (as Ask AI does), saves it, then retries the last message. */
+  function keyForm(node, user, problem) {
+    const input = el("input", { type: "text", class: "ai-key", placeholder: "Gemini API key", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Gemini API key" });
+    setChildren(
+      node,
+      problem ? el("p", { class: "error" }, problem) : null,
+      el(
+        "p",
+        { class: "hint ai-key-hint" },
+        "Paste a Gemini API key (free from ",
+        el("a", { href: "https://aistudio.google.com/apikey", target: "_blank", rel: "noopener" }, "Google AI Studio"),
+        "). It's saved to your Google account, so you only need to do this once."
+      ),
+      el(
+        "form",
+        {
+          class: "ai-key-form",
+          onsubmit: async (e) => {
+            e.preventDefault();
+            const key = input.value.trim();
+            if (!key) return input.focus();
+            try {
+              await (await loadAI()).saveKey(user, key);
+            } catch (err) {
+              return keyForm(node, user, "Couldn't save the key: " + err.message);
+            }
+            node.remove();
+            reply();
+          },
+        },
+        input,
+        el("button", { type: "submit", class: "btn" }, "Save")
+      )
+    );
+    input.focus();
+  }
+
+  return { open, close, get isOpen() { return !panel.hidden; } };
+})();

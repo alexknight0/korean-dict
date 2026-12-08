@@ -1,0 +1,153 @@
+"""Chat with Gemini (floating button) with fake Firebase and a fake streaming Gemini.
+
+Run from the repo root:
+    ~/projects/ai-tool-venv/bin/python3 tests/chat.py
+Serves the repo on http://127.0.0.1:8769/.
+"""
+
+import functools
+import http.server
+import json
+import sys
+import threading
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, "tests")
+from ai import FAKE_APP, FAKE_AUTH, FAKE_FIRESTORE, FB  # noqa: E402
+
+PORT = 8769
+
+
+def serve():
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), functools.partial(Quiet, directory="."))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{PORT}/"
+
+
+def sse(*pieces):
+    return "".join("data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": t}]}}]}) + "\r\n\r\n" for t in pieces)
+
+
+def main():
+    base = serve()
+    errors = []
+    calls = []  # (url, request json)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+        ctx.add_init_script("localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+        js = lambda body: (lambda route: route.fulfill(body=body, content_type="text/javascript"))
+        page.route(FB + "firebase-app.js", js(FAKE_APP))
+        page.route(FB + "firebase-auth.js", js(FAKE_AUTH))
+        page.route(FB + "firebase-firestore-lite.js", js(FAKE_FIRESTORE))
+
+        def fake_gemini(route):
+            req = route.request
+            body = json.loads(req.post_data)
+            calls.append((req.url, body))
+            if req.headers.get("x-goog-api-key") == "bad":
+                return route.fulfill(status=400, json={"error": {"message": "API key not valid. Please pass a valid API key."}})
+            if "gemini-3.1-flash-lite" in req.url and body["contents"][-1]["parts"][0]["text"] == "overload":
+                return route.fulfill(status=503, json={"error": {"message": "high demand"}})
+            page.wait_for_timeout(200)
+            route.fulfill(body=sse("**먹다** means ", "to eat.\n- 밥을 먹다\n- 약을 먹다"), content_type="text/event-stream")
+
+        page.route("https://generativelanguage.googleapis.com/**", fake_gemini)
+
+        # 1. The button is there, the SDK isn't loaded, the chat covers the phone screen.
+        page.goto(base + "#w=먹다")
+        page.wait_for_selector("#entry h1")
+        assert page.locator("#chat-fab").is_visible()
+        assert page.locator("#chat").is_hidden()
+        page.click("#chat-fab")
+        box = page.locator("#chat").bounding_box()
+        assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
+        assert page.locator("#chat-fab").is_hidden()
+        assert "먹다" in page.inner_text(".chat-title")
+        assert page.locator(".chat-chip").count() == 3
+        page.screenshot(path="/tmp/korean-dict-chat-empty.png")
+        print("1/6 button opens a full-screen chat with suggestions")
+
+        # 2. First send: sign in, then ask for a key, then the streamed answer.
+        page.fill(".chat-input", "hi")
+        page.click(".chat-send")
+        page.wait_for_selector("#chat .ai-key")
+        page.fill("#chat .ai-key", "good")
+        page.click("#chat .ai-key-form .btn")
+        page.wait_for_selector(".chat-msg.model a.chat-ko")
+        page.wait_for_function("document.querySelectorAll('.chat-msg.model li').length === 2")
+        assert page.locator(".chat-msg.user").inner_text() == "hi"
+        assert page.locator(".chat-msg.model b").inner_text() == "먹다"
+        url, body = calls[-1]
+        assert "streamGenerateContent" in url and "alt=sse" in url, url
+        system = body["systemInstruction"]["parts"][0]["text"]
+        assert "currently looking at" in system and "먹다" in system, system[:300]
+        assert [c["role"] for c in body["contents"]] == ["user"]
+        page.screenshot(path="/tmp/korean-dict-chat-answer.png")
+        print("2/6 sign-in + key form + streamed answer with page context")
+
+        # 3. A second message sends the history; Korean words link to a search.
+        page.fill(".chat-input", "more")
+        page.click(".chat-send")
+        page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 2 && !document.querySelector('#chat.busy')")
+        assert [c["role"] for c in calls[-1][1]["contents"]] == ["user", "model", "user"]
+        print("3/6 conversation history is sent")
+
+        # 4. History: a new chat, then the list, reopening the first, deleting.
+        page.click('[aria-label="New chat"]')
+        assert page.locator(".chat-msg").count() == 0
+        page.fill(".chat-input", "second chat")
+        page.click(".chat-send")
+        page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
+        page.click('[aria-label="Conversation history"]')
+        titles = page.locator(".chat-htitle").all_inner_texts()
+        assert titles == ["second chat", "hi"], titles
+        page.screenshot(path="/tmp/korean-dict-chat-history.png")
+        page.click(".chat-hmain >> text=hi")
+        assert page.locator(".chat-msg").count() == 4
+        page.click('[aria-label="Conversation history"]')
+        page.click(".chat-hrow >> nth=0 >> .chat-hdel")
+        assert page.locator(".chat-htitle").all_inner_texts() == ["hi"]
+        assert len(json.loads(page.evaluate("localStorage.getItem('korean-dict-chats')"))) == 1
+        print("4/6 history list: open, delete")
+
+        # 5. Back button closes the chat; reopening resumes the chat for this page; a Korean link opens a search.
+        page.go_back()
+        page.wait_for_selector("#chat", state="hidden")
+        assert page.url.endswith("#w=%EB%A8%B9%EB%8B%A4")
+        page.click("#chat-fab")
+        assert page.locator(".chat-msg").count() == 4
+        page.click(".chat-msg.model a.chat-ko >> nth=1")
+        page.wait_for_selector("#chat", state="hidden")
+        page.wait_for_function("location.hash.startsWith('#q=')")
+        print("5/6 back closes, reopen resumes, Korean link searches")
+
+        # 6. Fallback to another model; bad key shows the key form; wide screen = side panel.
+        page.goto(base + "#q=먹")
+        page.wait_for_selector("#results ul.results li a")
+        page.click("#chat-fab")
+        page.fill(".chat-input", "overload")
+        page.click(".chat-send")
+        page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
+        assert "gemini-flash-lite-latest" in calls[-1][0], calls[-1][0]
+        page.set_viewport_size({"width": 1200, "height": 800})
+        box = page.locator("#chat").bounding_box()
+        assert box["x"] > 600 and box["height"] == 800, box
+        print("6/6 model fallback, side panel on wide screens")
+
+        browser.close()
+    errors = [e for e in errors if "503" not in e]  # the fake overload
+    assert not errors, errors
+    print("all passed")
+
+
+if __name__ == "__main__":
+    main()

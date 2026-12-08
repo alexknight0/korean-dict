@@ -294,3 +294,87 @@ export async function define(query, key, onRetry) {
   store(cacheKey(query, "define"), answer);
   return answer;
 }
+
+// ------------------------------------------------------------------ chat
+
+const CHAT_SYSTEM =
+  "You are a friendly, concise Korean tutor inside a Korean–English dictionary website. The user is an English " +
+  "speaker learning Korean. Answer in English, with Korean examples in Hangul (add a short English translation). " +
+  "Keep answers short unless asked for more. Use plain text with only **bold** and '- ' bullet lists, no tables or " +
+  "headings. If you are not sure about something, say so instead of guessing.";
+const CHAT_MAX_TOKENS = 2000;
+const CHAT_HISTORY_LIMIT = 30; // messages sent with each request
+
+/** Streams Gemini's reply to a conversation. `history`: [{role: "user"|"model", text}],
+    `context`: what the user is looking at on the page (may be ""). Calls onText(fullTextSoFar)
+    as the reply arrives. Falls through GEMINI_MODELS like generate() when a model is
+    overloaded or silent, as long as no text has arrived yet. Returns {text, model}. */
+export async function chatStream(history, context, key, onText, onRetry = () => {}) {
+  const system = context ? `${CHAT_SYSTEM}\n\nThe user is currently looking at this page of the dictionary:\n${context}` : CHAT_SYSTEM;
+  const contents = history.slice(-CHAT_HISTORY_LIMIT).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  let lastError = null;
+  for (const [i, model] of GEMINI_MODELS.entries()) {
+    if (lastError) onRetry("Gemini is busy, trying another model…");
+    const controller = new AbortController();
+    const timeout = i === GEMINI_MODELS.length - 1 ? LAST_MODEL_TIMEOUT_MS : MODEL_TIMEOUT_MS;
+    // Only the wait for the first words is limited; a reply that has started may take as long as it needs.
+    const timer = setTimeout(() => controller.abort(), timeout);
+    let text = "";
+    try {
+      const res = await fetch(`${GEMINI_URL}${model}:streamGenerateContent?alt=sse`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents,
+          generationConfig: { maxOutputTokens: CHAT_MAX_TOKENS, temperature: 0.5 },
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const message = body.error?.message || `HTTP ${res.status}`;
+        if (/api key/i.test(message) || res.status === 401 || res.status === 403) throw new BadKeyError(message);
+        lastError = `${model}: ${message}`;
+        console.warn("Gemini", lastError);
+        if (res.status !== 429 && res.status !== 404 && res.status < 500) break;
+        continue;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          let chunk;
+          try {
+            chunk = JSON.parse(line.slice(5));
+          } catch {
+            continue;
+          }
+          const piece = (chunk.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+          if (!piece) continue;
+          clearTimeout(timer);
+          text += piece;
+          onText(text);
+        }
+      }
+      if (text.trim()) return { text, model };
+      lastError = `${model} gave no answer`;
+    } catch (err) {
+      if (err.name === "BadKeyError") throw err;
+      if (text.trim()) return { text, model }; // dropped mid-reply: keep what arrived
+      if (err.name !== "AbortError") throw new Error("Couldn't reach Gemini (offline?)");
+      lastError = `${model} took longer than ${timeout / 1000} s`;
+      console.warn("Gemini", lastError);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(/busy|demand|longer than/i.test(lastError) ? "Gemini is overloaded right now. Try again in a minute." : lastError);
+}
