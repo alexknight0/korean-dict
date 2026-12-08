@@ -30,7 +30,11 @@ def serve():
 
 
 def sse(*pieces):
-    return "".join("data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": t}]}}]}) + "\r\n\r\n" for t in pieces)
+    """Chunks like Gemini's: a hidden "thought" part first, the last chunk has a finishReason."""
+    chunks = [{"candidates": [{"content": {"parts": [{"text": "SECRET THOUGHT", "thought": True}]}}]}]
+    chunks += [{"candidates": [{"content": {"parts": [{"text": t}]}}]} for t in pieces]
+    chunks[-1]["candidates"][0]["finishReason"] = "STOP"
+    return "".join("data: " + json.dumps(c) + "\r\n\r\n" for c in chunks)
 
 
 def main():
@@ -86,6 +90,10 @@ def main():
         page.wait_for_function("document.querySelectorAll('.chat-msg.model li').length === 2")
         assert page.locator(".chat-msg.user").inner_text() == "hi"
         assert page.locator(".chat-msg.model b").inner_text() == "먹다"
+        assert "SECRET" not in page.inner_text(".chat-log")
+        page.wait_for_function("!document.querySelector('#chat.busy')")
+        assert page.locator(".chat-caret").count() == 0  # caret gone once done
+        assert page.get_attribute(".chat-send", "aria-label") == "Send"
         url, body = calls[-1]
         assert "streamGenerateContent" in url and "alt=sse" in url, url
         system = body["systemInstruction"]["parts"][0]["text"]

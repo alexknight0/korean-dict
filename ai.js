@@ -309,7 +309,7 @@ const CHAT_HISTORY_LIMIT = 30; // messages sent with each request
     `context`: what the user is looking at on the page (may be ""). Calls onText(fullTextSoFar)
     as the reply arrives. Falls through GEMINI_MODELS like generate() when a model is
     overloaded or silent, as long as no text has arrived yet. Returns {text, model}. */
-export async function chatStream(history, context, key, onText, onRetry = () => {}) {
+export async function chatStream(history, context, key, onText, onRetry = () => {}, stopSignal = null) {
   const system = context ? `${CHAT_SYSTEM}\n\nThe user is currently looking at this page of the dictionary:\n${context}` : CHAT_SYSTEM;
   const contents = history.slice(-CHAT_HISTORY_LIMIT).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
   let lastError = null;
@@ -319,7 +319,9 @@ export async function chatStream(history, context, key, onText, onRetry = () => 
     const timeout = i === GEMINI_MODELS.length - 1 ? LAST_MODEL_TIMEOUT_MS : MODEL_TIMEOUT_MS;
     // Only the wait for the first words is limited; a reply that has started may take as long as it needs.
     const timer = setTimeout(() => controller.abort(), timeout);
+    stopSignal?.addEventListener("abort", () => controller.abort(), { once: true });
     let text = "";
+    let finished = false;
     try {
       const res = await fetch(`${GEMINI_URL}${model}:streamGenerateContent?alt=sse`, {
         method: "POST",
@@ -343,7 +345,9 @@ export async function chatStream(history, context, key, onText, onRetry = () => 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      for (;;) {
+      // Ends at the chunk with a finishReason: the connection can stay open after it, which
+      // would leave the chat waiting (the same fix as in Smarter Subtitles' streamChat).
+      while (!finished) {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
@@ -357,17 +361,21 @@ export async function chatStream(history, context, key, onText, onRetry = () => 
           } catch {
             continue;
           }
-          const piece = (chunk.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+          const cand = chunk.candidates?.[0];
+          if (cand?.finishReason) finished = true;
+          const piece = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
           if (!piece) continue;
           clearTimeout(timer);
           text += piece;
           onText(text);
         }
       }
+      reader.cancel().catch(() => {});
       if (text.trim()) return { text, model };
       lastError = `${model} gave no answer`;
     } catch (err) {
       if (err.name === "BadKeyError") throw err;
+      if (stopSignal?.aborted) return { text, model, stopped: true };
       if (text.trim()) return { text, model }; // dropped mid-reply: keep what arrived
       if (err.name !== "AbortError") throw new Error("Couldn't reach Gemini (offline?)");
       lastError = `${model} took longer than ${timeout / 1000} s`;

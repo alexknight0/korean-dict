@@ -8,6 +8,7 @@
 const CHATS_KEY = "korean-dict-chats";
 const CHATS_MAX = 60;
 const CONTEXT_CHARS = 5000; // page text sent as context
+const CARET_IDLE_MS = 1000; // caret hides when no words arrive for this long
 
 const chatUI = (() => {
   // ---------------------------------------------------------------- storage
@@ -26,6 +27,7 @@ const chatUI = (() => {
   let chats = loadChats();
   let current = null; // the open conversation {id, title, at, ctx: {hash, label, text}, messages: [{role, text}]}
   let busy = false;
+  let stopper = null; // AbortController of the reply being streamed
 
   function persist() {
     if (!current.messages.length) return;
@@ -74,7 +76,7 @@ const chatUI = (() => {
     spellcheck: "false",
     "aria-label": "Message",
   });
-  const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send" }, "↑");
+  const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send", onclick: () => busy && stopper?.abort() }, "↑");
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
   const panel = el(
     "div",
@@ -152,8 +154,15 @@ const chatUI = (() => {
     paint(node, message);
     return node;
   }
-  function paint(node, message) {
-    setChildren(node, message.role === "user" ? el("p", null, message.text) : blocks(message.text));
+  function paint(node, message, streaming = false) {
+    if (message.role === "user") return setChildren(node, el("p", null, message.text));
+    const body = blocks(message.text);
+    if (streaming) {
+      // The blinking caret sits at the end of the last line while words are arriving.
+      const last = body.at(-1);
+      (last && last.tagName === "UL" ? last.lastElementChild : last || node).append(el("span", { class: "chat-caret" }));
+    }
+    setChildren(node, body, message.stopped ? el("p", { class: "chat-note" }, "Stopped") : null);
   }
 
   const scrollDown = () => (log.scrollTop = log.scrollHeight);
@@ -303,7 +312,10 @@ const chatUI = (() => {
   // ---------------------------------------------------------------- sending
   function setBusy(on) {
     busy = on;
-    sendBtn.disabled = on;
+    // While Gemini answers the send button becomes Stop.
+    sendBtn.textContent = on ? "■" : "↑";
+    sendBtn.setAttribute("aria-label", on ? "Stop" : "Send");
+    sendBtn.type = on ? "button" : "submit";
     newBtn.disabled = on;
     panel.classList.toggle("busy", on);
   }
@@ -326,7 +338,9 @@ const chatUI = (() => {
   async function reply() {
     setBusy(true);
     const conv = current;
-    const node = el("div", { class: "chat-msg model" }, el("p", { class: "chat-wait" }, "Loading…"));
+    const node = el("div", { class: "chat-msg model" }, thinking("Loading…"));
+    stopper = new AbortController();
+    let idle = 0; // hides the caret once words stop arriving
     log.append(node);
     scrollDown();
     const fail = (message, retry = true) => {
@@ -338,7 +352,7 @@ const chatUI = (() => {
       const ai = await loadAI();
       user = await ai.currentUser();
       if (!user) {
-        setChildren(node, el("p", { class: "chat-wait" }, "Signing in…"));
+        setChildren(node, thinking("Signing in…"));
         user = await ai.signIn();
       }
       const key = await ai.getKey(user);
@@ -346,21 +360,25 @@ const chatUI = (() => {
         setBusy(false);
         return keyForm(node, user);
       }
-      setChildren(node, el("p", { class: "chat-wait" }, "Asking Gemini…"));
+      setChildren(node, thinking("Asking Gemini…"));
       const history = conv.messages.map((m) => ({ role: m.role, text: m.text }));
-      const { text } = await ai.chatStream(
+      const { text, stopped } = await ai.chatStream(
         history,
         conv.ctx.text,
         key,
         (partial) => {
           if (current !== conv || !node.isConnected) return;
           const stick = nearBottom();
-          paint(node, { role: "model", text: partial });
+          paint(node, { role: "model", text: partial }, true);
           if (stick) scrollDown();
+          clearTimeout(idle);
+          idle = setTimeout(() => node.isConnected && paint(node, { role: "model", text: partial }), CARET_IDLE_MS);
         },
-        (note) => node.isConnected && setChildren(node, el("p", { class: "chat-wait" }, note))
+        (note) => node.isConnected && setChildren(node, thinking(note)),
+        stopper.signal
       );
-      conv.messages.push({ role: "model", text });
+      clearTimeout(idle);
+      conv.messages.push({ role: "model", text, ...(stopped ? { stopped: true } : {}) });
       current = conv;
       persist();
       if (node.isConnected) paint(node, conv.messages.at(-1));
@@ -372,8 +390,15 @@ const chatUI = (() => {
       else if (code === "auth/popup-blocked") fail("The sign-in popup was blocked. Allow popups for this site and try again.");
       else fail("Chat failed: " + err.message);
     } finally {
+      clearTimeout(idle);
+      stopper = null;
       setBusy(false);
     }
+  }
+
+  /** "Thinking" with grey skeleton lines, until the first words arrive. */
+  function thinking(label) {
+    return el("div", { class: "chat-thinking" }, el("div", { class: "chat-wait" }, label), [92, 78, 58].map((w) => el("div", { class: "chat-skel", style: `width:${w}%` })));
   }
 
   /** Asks for a Gemini API key (as Ask AI does), saves it, then retries the last message. */

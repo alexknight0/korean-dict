@@ -1101,3 +1101,40 @@ body.chat-open {
   color: var(--muted);
   font-size: 1rem;
 }
+
+/* streaming: caret at the end of the text, and skeleton lines before the first words */
+.chat-caret {
+  display: inline-block;
+  width: 8px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: chat-caret 1s steps(2, start) infinite;
+}
+@keyframes chat-caret {
+  to {
+    visibility: hidden;
+  }
+}
+.chat-skel {
+  height: 10px;
+  margin: 8px 0 4px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--line) 25%, #3d3f3c 50%, var(--line) 75%);
+  background-size: 300% 100%;
+  animation: chat-shimmer 1.4s linear infinite;
+}
+@keyframes chat-shimmer {
+  to {
+    background-position: -300% 0;
+  }
+}
+.chat-thinking {
+  min-width: 200px;
+}
+.chat-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
