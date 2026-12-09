@@ -71,6 +71,7 @@ def main():
         page.wait_for_selector("#entry h1")
         assert page.locator("#chat-fab").is_visible()
         assert page.locator("#chat").is_hidden()
+        dict_bar = page.locator("header").bounding_box()
         fab = page.locator("#chat-fab").bounding_box()
         assert fab["x"] > 300, fab  # bottom right; the attribution pill is bottom left
         page.click("#chat-fab")
@@ -91,6 +92,11 @@ def main():
         page.dispatch_event(".chat-input", "input")
         bar = page.locator(".chat-bar").bounding_box()
         assert bar["y"] + bar["height"] == 844 and page.locator(".chat-form").bounding_box()["y"] < bar["y"], bar  # bar at the bottom
+        assert abs(bar["height"] - dict_bar["height"]) < 0.5, (bar["height"], dict_bar["height"])  # same size as the search bar
+        assert page.locator(".chat-bar .cb-back").inner_text().strip() == "Dictionary"
+        assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
+        empty = page.locator(".chat-empty").bounding_box()
+        assert abs(empty["x"] + empty["width"] / 2 - 195) < 3 and 250 < empty["y"] < 450, empty  # centred
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
         page.keyboard.press("Escape")
         page.wait_for_selector("#chat", state="hidden")
@@ -136,6 +142,10 @@ def main():
         page.click('[aria-label="Conversation history"]')
         titles = page.locator(".chat-htitle").all_inner_texts()
         assert titles == ["second chat", "hi"], titles
+        start = page.locator(".chat-hstart .chat-chip").first
+        assert start.is_visible()
+        first_row = page.locator(".chat-hrow").first.bounding_box()
+        assert 380 < first_row["y"] < 520, first_row  # list starts around the middle of the screen
         page.screenshot(path="/tmp/korean-dict-chat-history.png")
         page.click(".chat-hmain >> text=hi")
         assert page.locator(".chat-msg").count() == 4

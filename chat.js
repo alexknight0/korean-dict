@@ -80,10 +80,39 @@ const chatUI = (() => {
     { id: "chat-fab", type: "button", "aria-label": "Chat with Gemini", title: "Chat with Gemini", onpointerdown: () => loadAI().catch(() => {}), onclick: () => open() },
     "✦"
   );
-  const titleEl = el("div", { class: "chat-title" });
-  const historyBtn = el("button", { type: "button", class: "chat-btn", "aria-label": "Conversation history", title: "History", onclick: () => toggleHistory() }, "☰");
-  const newBtn = el("button", { type: "button", class: "chat-btn", "aria-label": "New chat", title: "New chat", onclick: () => newChat() }, "+");
-  const closeBtn = el("button", { type: "button", class: "chat-btn", "aria-label": "Close chat", title: "Close", onclick: () => close() }, "✕");
+  // Icons: list (history) and speech bubble with + (new chat) as in Smarter Subtitles; an
+  // open book for "back to the dictionary" (not an x: the chat is kept, not closed).
+  const ICON_BACK = "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z";
+  const ICON_HISTORY = "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01";
+  const ICON_NEW = "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v6M9 10h6";
+  const icon = (d) => {
+    const span = el("span", { class: "cb-ic", "aria-hidden": "true" });
+    span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+    return span;
+  };
+  const barBtn = (cls, label, d, text, onclick) =>
+    el("button", { type: "button", class: "cb " + cls, "aria-label": label, title: label, onclick }, icon(d), text ? el("span", null, text) : null);
+
+  const titleEl = el("div", { class: "chat-title" }); // what the chat is about (above the messages)
+  const backBtn = barBtn("cb-back", "Back to the dictionary", ICON_BACK, "Dictionary", () => close());
+  const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, "", () => toggleHistory());
+  const newBtn = barBtn("cb-new", "New chat", ICON_NEW, "", () => newChat());
+  // Same look and size as the dictionary's search bar: home, 사전, then the chat buttons where
+  // the search box is, and the settings gear (opens the same dialog, with "Chat instructions").
+  const homeLink = $(".home-link").cloneNode(true);
+  const gearBtn = $("#settings-btn").cloneNode(true);
+  gearBtn.removeAttribute("id");
+  gearBtn.addEventListener("click", () => $("#settings-btn").click());
+  const bar = el(
+    "div",
+    { class: "chat-bar" },
+    homeLink,
+    el("span", { class: "chat-brand", lang: "ko", "aria-hidden": "true" }, "사전"),
+    backBtn,
+    historyBtn,
+    newBtn,
+    gearBtn
+  );
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
   const historyEl = el("div", { class: "chat-history", hidden: true });
   const field = el("textarea", {
@@ -98,14 +127,7 @@ const chatUI = (() => {
   });
   const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send", onclick: () => busy && stopper?.abort() }, "↑");
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
-  const panel = el(
-    "div",
-    { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true },
-    el("div", { class: "chat-bar" }, historyBtn, titleEl, newBtn, closeBtn),
-    log,
-    historyEl,
-    form
-  );
+  const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, form, bar);
   document.body.append(fab, panel);
 
   const finePointer = matchMedia("(pointer: fine)");
@@ -201,13 +223,25 @@ const chatUI = (() => {
     home: ["Explain 은/는 vs 이/가", "How do I choose between 아/어서 and (으)니까?"],
   };
 
+  const kindOf = (ctx) => (/^#w=|^#h=/.test(ctx.hash) ? "entry" : ctx.hash ? "search" : "home");
+
+  /** Starts a new chat about the page underneath and sends `text` as its first message. */
+  function startChat(text) {
+    if (busy) return;
+    current = freshChat(pageContext());
+    showConversation();
+    send(text);
+  }
+
   function showConversation() {
     historyEl.hidden = true;
     log.hidden = false;
     form.hidden = false;
+    historyBtn.classList.remove("on");
     setChildren(titleEl, el("b", null, current.ctx.label), current.ctx.hash ? el("small", null, "Gemini can see this page") : null);
+    log.classList.toggle("empty", !current.messages.length);
     if (!current.messages.length) {
-      const kind = /^#w=|^#h=/.test(current.ctx.hash) ? "entry" : current.ctx.hash ? "search" : "home";
+      const kind = kindOf(current.ctx);
       setChildren(
         log,
         el("p", { class: "chat-empty" }, kind === "home" ? "Ask anything about Korean." : `Ask about ${current.ctx.label}.`),
@@ -223,13 +257,18 @@ const chatUI = (() => {
     scrollDown();
   }
 
+  /** History: the top half starts a new chat (about the page you came from), the list of
+      earlier conversations, newest first, begins at the middle of the screen. */
   function toggleHistory() {
     if (!historyEl.hidden) return showConversation();
     chats = loadChats();
     historyEl.hidden = false;
     log.hidden = true;
     form.hidden = true;
+    historyBtn.classList.add("on");
     setChildren(titleEl, el("b", null, "History"));
+    const ctx = pageContext();
+    const kind = kindOf(ctx);
     const rows = chats.map((c) =>
       el(
         "div",
@@ -265,7 +304,17 @@ const chatUI = (() => {
         )
       )
     );
-    setChildren(historyEl, rows.length ? rows : el("p", { class: "chat-empty" }, "No conversations yet."));
+    setChildren(
+      historyEl,
+      el(
+        "div",
+        { class: "chat-hstart" },
+        el("p", { class: "chat-empty" }, "Start a new chat"),
+        el("p", { class: "chat-hsub" }, kind === "home" ? "Ask anything about Korean." : `About ${ctx.label}`),
+        el("div", { class: "chat-suggest" }, SUGGESTIONS[kind].map((s) => el("button", { type: "button", class: "chat-chip", onclick: () => startChat(s) }, s)))
+      ),
+      el("div", { class: "chat-hlist" }, rows.length ? rows : el("p", { class: "chat-hsub" }, "No conversations yet."))
+    );
   }
   const toggleHistoryRefresh = () => {
     historyEl.hidden = true;
