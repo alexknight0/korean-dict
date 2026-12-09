@@ -133,6 +133,16 @@ def main():
         assert "의사" in r[:5], r
         print("4/7 english ok:", r[:5])
 
+        # a common word with hundreds of matches: closest 10 first, the rest behind "Show N more"
+        type_query(page, "measure")
+        page.wait_for_selector("button.show-more")
+        r = results(page)
+        assert len(r) == 10 and "재다" in r, r
+        n = int(page.inner_text("button.show-more").split()[1])
+        page.click("button.show-more")
+        assert len(results(page)) == 10 + n and page.locator("button.show-more").count() == 0
+        print("   english: measure ->", r[:6], f"+ {n} behind the button")
+
         type_query(page, "대")
         page.wait_for_function("() => document.querySelector('#results .hw')?.textContent === '대'")
         r = results(page)

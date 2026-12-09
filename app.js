@@ -222,6 +222,29 @@ function clearRecent() {
 
 let searchToken = 0;
 
+const ENGLISH_SHOWN = 10; // English results shown before "Show N more"
+
+/** The English search results: the closest ENGLISH_SHOWN, the rest behind a button. */
+function englishList(rows) {
+  const items = rows.map((r) => resultItem(r.key, r.disp, r.en));
+  const list = el("ul", { class: "results" }, items.slice(0, ENGLISH_SHOWN));
+  if (items.length <= ENGLISH_SHOWN) return list;
+  const rest = items.slice(ENGLISH_SHOWN);
+  const more = el(
+    "button",
+    {
+      type: "button",
+      class: "show-more",
+      onclick: () => {
+        list.append(...rest);
+        more.remove();
+      },
+    },
+    `Show ${rest.length} more`
+  );
+  return el("div", null, list, more);
+}
+
 async function search(q) {
   const token = ++searchToken;
   entryEl.hidden = true;
@@ -236,10 +259,7 @@ async function search(q) {
     if (isLatin) {
       const rows = await Dict.english(query, !showOd());
       if (token !== searchToken) return;
-      showList(
-        rows.length ? el("ul", { class: "results" }, rows.map((r) => resultItem(r.key, r.disp, r.en))) : el("p", { class: "hint" }, "No results."),
-        aiSection(query)
-      );
+      showList(rows.length ? englishList(rows) : el("p", { class: "hint" }, "No results."), aiSection(query));
       return;
     }
 

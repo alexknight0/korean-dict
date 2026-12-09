@@ -128,7 +128,11 @@ const Dict = (() => {
       const words = en.toLowerCase().match(/[a-z]+/g) || [];
       if (!tokens.every((t) => words.some((w) => w.startsWith(t)))) continue;
       const lower = en.toLowerCase();
-      const tier = lower === needle ? 0 : words.includes(longest) ? 1 : 2;
+      // 0 the whole gloss is the query; 1 a short gloss with the word ("tape measure");
+      // 2 a longer gloss with it (idioms, proverbs: "measure the back"); 3 only a longer word
+      // starting with it ("measurement"). Within a tier the build's ranking is kept
+      // (기초사전 learner words first).
+      const tier = lower === needle ? 0 : words.includes(longest) ? (words.length <= tokens.length + 1 ? 1 : 2) : 3;
       scored.push({ en, key, disp, tier, i: scored.length });
     }
     scored.sort((a, b) => a.tier - b.tier || a.i - b.i);
