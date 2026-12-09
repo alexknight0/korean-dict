@@ -69,15 +69,15 @@ def main():
         # 1. The button is there, the SDK isn't loaded, the chat covers the phone screen.
         page.goto(base + "#w=먹다")
         page.wait_for_selector("#entry h1")
-        assert page.locator("#chat-fab").is_visible()
+        assert page.locator("#chat-btn").is_visible()
         assert page.locator("#chat").is_hidden()
         dict_bar = page.locator("header").bounding_box()
-        fab = page.locator("#chat-fab").bounding_box()
-        assert fab["x"] > 300, fab  # bottom right; the attribution pill is bottom left
-        page.click("#chat-fab")
+        gear = page.locator("#settings-btn").bounding_box()
+        star = page.locator("#chat-btn").bounding_box()
+        assert gear["x"] < 30 and star["x"] > 330, (gear, star)  # gear first, ✦ where the gear was
+        page.click("#chat-btn")
         box = page.locator("#chat").bounding_box()
         assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
-        assert page.locator("#chat-fab").is_hidden()
         assert "먹다" in page.inner_text(".chat-title")
         assert page.locator(".chat-chip").count() == 3
         no_bar = "() => { const f = document.querySelector('.chat-input'); return f.scrollHeight <= f.clientHeight; }"
@@ -93,15 +93,19 @@ def main():
         bar = page.locator(".chat-bar").bounding_box()
         assert bar["y"] + bar["height"] == 844 and page.locator(".chat-form").bounding_box()["y"] < bar["y"], bar  # bar at the bottom
         assert abs(bar["height"] - dict_bar["height"]) < 0.5, (bar["height"], dict_bar["height"])  # same size as the search bar
-        assert page.locator(".chat-bar .cb-back").inner_text().strip() == "Dictionary"
+        back = page.locator(".chat-bar .cb-back").bounding_box()
+        assert abs(back["x"] - star["x"]) < 2 and abs(back["y"] - star["y"]) < 2, (back, star)  # book where ✦ was
+        assert page.get_attribute(".chat-bar .cb-back", "aria-label") == "Back to the dictionary"
+        gear2 = page.locator(".chat-bar .icon-btn").first.bounding_box()
+        assert abs(gear2["x"] - gear["x"]) < 2, (gear2, gear)
         assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
         empty = page.locator(".chat-empty").bounding_box()
         assert abs(empty["x"] + empty["width"] / 2 - 195) < 3 and 250 < empty["y"] < 450, empty  # centred
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
-        page.keyboard.press("Escape")
+        page.click(".chat-bar .cb-back")
         page.wait_for_selector("#chat", state="hidden")
         page.screenshot(path="/tmp/korean-dict-chat-fab.png")
-        page.click("#chat-fab")
+        page.click("#chat-btn")
         print("1/6 button opens a full-screen chat with suggestions")
 
         # 2. First send: sign in, then ask for a key, then the streamed answer.
@@ -159,7 +163,7 @@ def main():
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
         assert page.url.endswith("#w=%EB%A8%B9%EB%8B%A4")
-        page.click("#chat-fab")
+        page.click("#chat-btn")
         assert page.locator(".chat-msg").count() == 4
         page.click(".chat-msg.model a.chat-ko >> nth=1")
         page.wait_for_selector("#chat", state="hidden")
@@ -171,7 +175,7 @@ def main():
         assert "Korean tutor" in page.input_value("#set-chat-prompt")
         page.fill("#set-chat-prompt", "Answer only in pirate speak.")
         page.keyboard.press("Escape")
-        page.click("#chat-fab") if page.locator("#chat").is_hidden() else None
+        page.click("#chat-btn") if page.locator("#chat").is_hidden() else None
         page.click('[aria-label="New chat"]')
         page.fill(".chat-input", "custom")
         page.click(".chat-send")
@@ -188,13 +192,13 @@ def main():
         page.keyboard.press("Escape")
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
-        page.click("#chat-fab")
+        page.click("#chat-btn")
         print("6a/6 custom chat instructions in Settings")
 
         # 6. Fallback to another model; bad key shows the key form; wide screen = side panel.
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
-        page.click("#chat-fab")
+        page.click("#chat-btn")
         page.fill(".chat-input", "overload")
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")

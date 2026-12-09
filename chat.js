@@ -75,11 +75,6 @@ const chatUI = (() => {
   }
 
   // ---------------------------------------------------------------- DOM
-  const fab = el(
-    "button",
-    { id: "chat-fab", type: "button", "aria-label": "Chat with Gemini", title: "Chat with Gemini", onpointerdown: () => loadAI().catch(() => {}), onclick: () => open() },
-    "✦"
-  );
   // Icons: list (history) and speech bubble with + (new chat) as in Smarter Subtitles; an
   // open book for "back to the dictionary" (not an x: the chat is kept, not closed).
   const ICON_BACK = "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z";
@@ -94,11 +89,13 @@ const chatUI = (() => {
     el("button", { type: "button", class: "cb " + cls, "aria-label": label, title: label, onclick }, icon(d), text ? el("span", null, text) : null);
 
   const titleEl = el("div", { class: "chat-title" }); // what the chat is about (above the messages)
-  const backBtn = barBtn("cb-back", "Back to the dictionary", ICON_BACK, "Dictionary", () => close());
+  const backBtn = el("button", { type: "button", class: "icon-btn cb-back", "aria-label": "Back to the dictionary", title: "Back to the dictionary", onclick: () => close() });
+  backBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON_BACK}"/></svg>`;
   const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, "", () => toggleHistory());
   const newBtn = barBtn("cb-new", "New chat", ICON_NEW, "", () => newChat());
-  // Same look and size as the dictionary's search bar: home, 사전, then the chat buttons where
-  // the search box is, and the settings gear (opens the same dialog, with "Chat instructions").
+  // Same look, size and order as the dictionary's search bar: gear (opens the same dialog, with
+  // "Chat instructions"), home, 사전, the history / new chat buttons where the search box is, and
+  // the book where the ✦ button is.
   const homeLink = $(".home-link").cloneNode(true);
   const gearBtn = $("#settings-btn").cloneNode(true);
   gearBtn.removeAttribute("id");
@@ -106,12 +103,12 @@ const chatUI = (() => {
   const bar = el(
     "div",
     { class: "chat-bar" },
+    gearBtn,
     homeLink,
     el("span", { class: "chat-brand", lang: "ko", "aria-hidden": "true" }, "사전"),
-    backBtn,
     historyBtn,
     newBtn,
-    gearBtn
+    backBtn
   );
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
   const historyEl = el("div", { class: "chat-history", hidden: true });
@@ -128,7 +125,11 @@ const chatUI = (() => {
   const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send", onclick: () => busy && stopper?.abort() }, "↑");
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
   const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, form, bar);
-  document.body.append(fab, panel);
+  document.body.append(panel);
+  // The ✦ button in the search bar opens the chat (and the chat bar's book button, in the same place, returns).
+  const chatBtn = $("#chat-btn");
+  chatBtn.addEventListener("pointerdown", () => loadAI().catch(() => {}));
+  chatBtn.addEventListener("click", () => open());
 
   const finePointer = matchMedia("(pointer: fine)");
   field.addEventListener("keydown", (e) => {

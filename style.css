@@ -784,7 +784,7 @@ body.idle::before {
 @media (pointer: coarse) { .home-link { padding: 9px; margin: -5px; } }
 .home-link svg { width: 20px; height: 20px; display: block; }
 
-/* Settings: gear at the end of the search bar, opens a modal dialog */
+/* Settings: gear at the start of the search bar, opens a modal dialog; the ✦ button at the end opens the chat */
 .icon-btn {
   display: inline-flex; align-items: center; flex: none; padding: 4px; border: 0; border-radius: 6px;
   background: none; color: #fbfaf7; opacity: 0.75; cursor: pointer;
@@ -861,35 +861,6 @@ mark.hl {
 }
 
 /* ---------------------------------------------------------------- chat (chat.js) */
-#chat-fab {
-  position: fixed;
-  right: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  z-index: 4;
-  width: 48px;
-  height: 48px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--bar);
-  color: #fff;
-  font-size: 1.4rem;
-  line-height: 1;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-#chat-fab:active {
-  filter: brightness(1.2);
-}
-@media (max-width: 640px) {
-  body.bottom-bar:not(.searching) #chat-fab {
-    bottom: calc(70px + env(safe-area-inset-bottom));
-  }
-}
-/* not while typing a search (the keyboard is up), nor while the chat is open */
-body:has(#q:focus) #chat-fab,
-body.chat-open #chat-fab {
-  display: none;
-}
 body.chat-open {
   overflow: hidden;
 }
@@ -950,9 +921,6 @@ body.chat-open {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-}
-.cb-back {
-  flex: 2.2;
 }
 .cb:disabled {
   opacity: 0.4;
