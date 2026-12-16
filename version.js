@@ -1,4 +1,4 @@
 // Set automatically by the pre-commit hook (~/projects/pages-common) on every commit.
 // update.js compares these with the live file on GitHub Pages to show whether an update is available.
-const VERSION = "2026-12-16T18:09:01Z";
+const VERSION = "2026-12-16T18:09:16Z";
 const VERSION_FILES = {"ai.js": "5cdf144259b6bd981f6ebfc89cb881ba517e6156387a198d3ea0ccd842b49df2", "app.js": "817074350c5ed2593a5661795f171c9f91f1395b4b0a1c8d3fb15b271ec7af6f", "chat.js": "7a14874af053903fc311640d563e7ef8e3001431c89194e2f15f46f51e0e0341", "data.js": "b6896b005d98e2e242c3b6b5fbab0039933fb55743a69f4598a1f543f2f393a4", "deinflect.js": "dad9905eee6bfbe749f84a07b0eda5f3826e2a26036115511797005b84126c0b", "index.html": "c73e94c1bd02bc3cf7b52f7934de2ddc145302fe593a0ff250c54d525b64d1a0", "manifest.webmanifest": "6230851d7ea53e0b3d1de8d2bd2212d6af3ac918cc160adcb7f0a43f0ab8394e", "style.css": "5ced5d270bcd6e1044b5e80e510fc844422500bba24ea40d07f3aaa35ae41ffd", "sw.js": "d6d2669112b4831504e71cda20d461c2585cf506afd130b8bfa6017859a5a438"};
