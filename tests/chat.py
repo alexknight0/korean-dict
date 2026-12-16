@@ -37,6 +37,21 @@ def sse(*pieces):
     return "".join("data: " + json.dumps(c) + "\r\n\r\n" for c in chunks)
 
 
+def type_in(page, text):
+    """Phones: tap the bar's box (the bar moves to the top, the message box opens), then type."""
+    if not page.locator("#chat.typing").count():
+        page.click(".chat-ask")
+        page.wait_for_selector("#chat.typing")
+    page.fill(".chat-input", text)
+    page.dispatch_event(".chat-input", "input")
+
+
+def done_typing(page):
+    """Close the keyboard: the bar goes back down."""
+    page.evaluate("document.querySelector('.chat-input').blur()")
+    page.wait_for_selector("#chat:not(.typing)")
+
+
 def main():
     base = serve()
     errors = []
@@ -74,30 +89,45 @@ def main():
         dict_bar = page.locator("header").bounding_box()
         gear = page.locator("#settings-btn").bounding_box()
         star = page.locator("#chat-btn").bounding_box()
-        assert gear["x"] < 30 and star["x"] > 330, (gear, star)  # gear first, ✦ where the gear was
+        assert gear["x"] >= 330 and gear["y"] + gear["height"] < dict_bar["y"] and dict_bar["y"] - (gear["y"] + gear["height"]) < 20, (gear, dict_bar)  # gear floats above the bar, bottom right
+        assert star["x"] > 330 and "Search" == page.get_attribute("#q", "placeholder")
         page.click("#chat-btn")
         box = page.locator("#chat").bounding_box()
         assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
         assert "먹다" in page.inner_text(".chat-title")
         assert page.locator(".chat-chip").count() == 3
+        assert page.locator(".chat-form").is_hidden(), "message box shows before the box is tapped"
+        assert page.get_attribute(".chat-ask", "placeholder") == "Ask Gemini"
         no_bar = "() => { const f = document.querySelector('.chat-input'); return f.scrollHeight <= f.clientHeight; }"
+        type_in(page, "line one")
+        assert page.evaluate("document.activeElement === document.querySelector('.chat-input')"), "message box not focused"
+        top = page.locator(".chat-bar").bounding_box()
+        assert top["y"] == 0, top  # bar moved to the top while typing
+        assert page.locator(".chat-bar .fab").first.is_hidden(), "floating buttons should hide while typing"
         assert page.evaluate(no_bar), "empty box has a scroll bar"
-        page.fill(".chat-input", "line one\nline two\nline three")
-        page.dispatch_event(".chat-input", "input")
+        type_in(page, "line one\nline two\nline three")
         assert page.evaluate(no_bar), "3 lines have a scroll bar"
-        page.fill(".chat-input", "\n".join(["x"] * 12))
-        page.dispatch_event(".chat-input", "input")
+        type_in(page, "\n".join(["x"] * 12))
         assert page.evaluate("document.querySelector('.chat-input').getBoundingClientRect().height") <= 160
-        page.fill(".chat-input", "")
-        page.dispatch_event(".chat-input", "input")
+        type_in(page, "draft text")
+        done_typing(page)
+        assert page.input_value(".chat-ask") == "draft text"  # kept in the bar's box
+        assert page.locator(".chat-form").is_hidden()
+        type_in(page, "")
+        done_typing(page)
         bar = page.locator(".chat-bar").bounding_box()
-        assert bar["y"] + bar["height"] == 844 and page.locator(".chat-form").bounding_box()["y"] < bar["y"], bar  # bar at the bottom
+        assert bar["y"] + bar["height"] == 844, bar  # bar back at the bottom
         assert abs(bar["height"] - dict_bar["height"]) < 0.5, (bar["height"], dict_bar["height"])  # same size as the search bar
         back = page.locator(".chat-bar .cb-back").bounding_box()
         assert abs(back["x"] - star["x"]) < 2 and abs(back["y"] - star["y"]) < 2, (back, star)  # book where ✦ was
         assert page.get_attribute(".chat-bar .cb-back", "aria-label") == "Back to the dictionary"
-        gear2 = page.locator(".chat-bar .icon-btn").first.bounding_box()
-        assert abs(gear2["x"] - gear["x"]) < 2, (gear2, gear)
+        # floating column above the book: gear, then history, then new chat
+        g = page.locator(".chat-bar .fab").nth(0).bounding_box()
+        h = page.locator(".cb-history").bounding_box()
+        n = page.locator(".cb-new").bounding_box()
+        assert g["x"] >= 330 and abs(g["x"] - back["x"]) < 20 and g["y"] + g["height"] < bar["y"], (g, bar)
+        assert h["y"] + h["height"] <= g["y"] and n["y"] + n["height"] <= h["y"], (g, h, n)
+        assert page.locator(".cb-stop").is_hidden()
         assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
         empty = page.locator(".chat-empty").bounding_box()
         assert abs(empty["x"] + empty["width"] / 2 - 195) < 3 and 250 < empty["y"] < 450, empty  # centred
@@ -109,7 +139,7 @@ def main():
         print("1/6 button opens a full-screen chat with suggestions")
 
         # 2. First send: sign in, then ask for a key, then the streamed answer.
-        page.fill(".chat-input", "hi")
+        type_in(page, "hi")
         page.click(".chat-send")
         page.wait_for_selector("#chat .ai-key")
         page.fill("#chat .ai-key", "good")
@@ -131,18 +161,21 @@ def main():
         print("2/6 sign-in + key form + streamed answer with page context")
 
         # 3. A second message sends the history; Korean words link to a search.
-        page.fill(".chat-input", "more")
+        type_in(page, "more")
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 2 && !document.querySelector('#chat.busy')")
         assert [c["role"] for c in calls[-1][1]["contents"]] == ["user", "model", "user"]
         print("3/6 conversation history is sent")
 
         # 4. History: a new chat, then the list, reopening the first, deleting.
+        done_typing(page)
         page.click('[aria-label="New chat"]')
         assert page.locator(".chat-msg").count() == 0
+        assert page.locator("#chat.typing").count() == 1  # a new chat opens the message box
         page.fill(".chat-input", "second chat")
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
+        done_typing(page)
         page.click('[aria-label="Conversation history"]')
         titles = page.locator(".chat-htitle").all_inner_texts()
         assert titles == ["second chat", "hi"], titles
@@ -177,6 +210,7 @@ def main():
         page.keyboard.press("Escape")
         page.click("#chat-btn") if page.locator("#chat").is_hidden() else None
         page.click('[aria-label="New chat"]')
+        page.wait_for_selector("#chat.typing")
         page.fill(".chat-input", "custom")
         page.click(".chat-send")
         page.wait_for_function("!document.querySelector('#chat.busy')")
@@ -199,7 +233,7 @@ def main():
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
         page.click("#chat-btn")
-        page.fill(".chat-input", "overload")
+        type_in(page, "overload")
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
         assert "gemini-flash-lite-latest" in calls[-1][0], calls[-1][0]

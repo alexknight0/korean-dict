@@ -91,14 +91,23 @@ const chatUI = (() => {
   const titleEl = el("div", { class: "chat-title" }); // what the chat is about (above the messages)
   const backBtn = el("button", { type: "button", class: "icon-btn cb-back", "aria-label": "Back to the dictionary", title: "Back to the dictionary", onclick: () => close() });
   backBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON_BACK}"/></svg>`;
-  const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, "", () => toggleHistory());
-  const newBtn = barBtn("cb-new", "New chat", ICON_NEW, "", () => newChat());
+  // On phones the gear, history, new chat and Stop buttons float in a column (CSS .fab, --i = place).
+  const historyBtn = barBtn("cb-history fab", "Conversation history", ICON_HISTORY, "", () => toggleHistory());
+  const newBtn = barBtn("cb-new fab", "New chat", ICON_NEW, "", () => newChat());
+  const stopBtn = barBtn("cb-stop fab", "Stop", "M7 7h10v10H7z", "", () => stopper?.abort());
+  historyBtn.style.setProperty("--i", "1");
+  newBtn.style.setProperty("--i", "2");
+  stopBtn.style.setProperty("--i", "3");
   // Same look, size and order as the dictionary's search bar: gear (opens the same dialog, with
   // "Chat instructions"), home, 사전, the history / new chat buttons where the search box is, and
   // the book where the ✦ button is.
+  // Phones: the box where the search box is. Tapping it moves the bar to the top and opens the
+  // message box (see startTyping); once the keyboard closes it shows what you typed.
+  const ask = el("input", { type: "text", class: "chat-ask", placeholder: "Ask Gemini", readonly: "", autocomplete: "off", "aria-label": "Ask Gemini" });
   const homeLink = $(".home-link").cloneNode(true);
   const gearBtn = $("#settings-btn").cloneNode(true);
   gearBtn.removeAttribute("id");
+  gearBtn.classList.add("fab");
   gearBtn.addEventListener("click", () => $("#settings-btn").click());
   const bar = el(
     "div",
@@ -108,6 +117,8 @@ const chatUI = (() => {
     el("span", { class: "chat-brand", lang: "ko", "aria-hidden": "true" }, "사전"),
     historyBtn,
     newBtn,
+    stopBtn,
+    ask,
     backBtn
   );
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
@@ -124,6 +135,8 @@ const chatUI = (() => {
   });
   const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send", onclick: () => busy && stopper?.abort() }, "↑");
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
+  // A tap on Send must not take the focus from the message box (the keyboard would close).
+  sendBtn.addEventListener("pointerdown", (e) => e.preventDefault());
   const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, form, bar);
   document.body.append(panel);
   // The ✦ button in the search bar opens the chat (and the chat bar's book button, in the same place, returns).
@@ -150,7 +163,66 @@ const chatUI = (() => {
     field.style.height = Math.min(want, MAX_FIELD) + "px";
     field.style.overflowY = want > MAX_FIELD ? "auto" : "hidden";
   };
-  field.addEventListener("input", grow);
+  field.addEventListener("input", () => {
+    grow();
+    ask.value = field.value;
+  });
+
+  // ---------------------------------------------------------------- typing on phones
+  // The bar behaves as the dictionary's does: tapping its box moves it to the top (with the
+  // bottom-bar setting) and shows the message box, focused. When the keyboard closes the bar
+  // goes back down, the box hides, and the bar's box holds the text.
+  const phone = matchMedia("(max-width: 640px)");
+  let typingFull = 0; // viewport height without the keyboard
+  let kbOpen = false;
+  let endTimer = null;
+
+  function startTyping() {
+    if (!phone.matches || panel.classList.contains("typing")) return;
+    if (!historyEl.hidden) showConversation();
+    clearTimeout(endTimer);
+    endTimer = null;
+    typingFull = vv ? vv.height : 0;
+    kbOpen = false;
+    panel.classList.add("typing");
+    grow();
+    field.focus();
+    scrollDown();
+  }
+  function endTyping() {
+    clearTimeout(endTimer);
+    endTimer = null;
+    if (!panel.classList.contains("typing")) return;
+    panel.classList.remove("typing");
+    ask.value = field.value;
+    scrollDown();
+  }
+  /** Focus left the message box: drop the bar once the keyboard has finished closing. */
+  function typingBlurred() {
+    if (document.activeElement === field || !panel.classList.contains("typing")) return;
+    if (vv && vv.height < typingFull - 8) {
+      clearTimeout(endTimer);
+      endTimer = setTimeout(endTyping, BAR_WAIT_MS);
+    } else endTyping();
+  }
+  ask.addEventListener("focus", startTyping);
+  ask.addEventListener("click", startTyping);
+  field.addEventListener("blur", () => setTimeout(typingBlurred, 0));
+  if (vv) {
+    vv.addEventListener("resize", () => {
+      if (!panel.classList.contains("typing")) return;
+      if (endTimer) {
+        if (vv.height >= typingFull - 8) endTyping(); // keyboard gone: move now
+        return;
+      }
+      if (vv.height > typingFull) typingFull = vv.height;
+      if (vv.height < typingFull - KEYBOARD_MIN) kbOpen = true;
+      else if (kbOpen && vv.height > typingFull - KEYBOARD_MIN / 2) {
+        kbOpen = false;
+        field.blur(); // the keyboard was dismissed without a blur (Android)
+      }
+    });
+  }
 
   // ---------------------------------------------------------------- rendering
   const HANGUL = /[\uac00-\ud7a3]+/g;
@@ -338,7 +410,8 @@ const chatUI = (() => {
     if (busy) return;
     current = freshChat(pageContext());
     showConversation();
-    field.focus();
+    if (phone.matches) startTyping();
+    else field.focus();
   }
 
   function open() {
@@ -367,6 +440,7 @@ const chatUI = (() => {
   function hide() {
     panel.hidden = true;
     pushed = false;
+    endTyping();
     document.body.classList.remove("chat-open");
     if (pendingHref) {
       const href = pendingHref;
@@ -404,6 +478,7 @@ const chatUI = (() => {
     if (!current.messages.length) current.title = text.length > 48 ? text.slice(0, 47) + "…" : text;
     current.messages.push({ role: "user", text });
     field.value = "";
+    ask.value = "";
     grow();
     persist();
     if (current.messages.length === 1) log.replaceChildren();

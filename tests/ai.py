@@ -132,7 +132,7 @@ def main():
         assert "No results." in page.locator("#results").inner_text()
         rows = page.locator("#results .ask-ai .ai-title").all_inner_texts()
         assert rows == ["✦ Spellcheck 먹엇다", "✦ Define 먹엇다"], rows
-        assert page.get_attribute("#q", "placeholder") == "Search (English / Korean)"
+        assert page.get_attribute("#q", "placeholder") == "Search"
         page.wait_for_load_state("networkidle")
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         page.screenshot(path="/tmp/korean-dict-ai-row.png")

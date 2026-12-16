@@ -1005,9 +1005,11 @@ const NAVER = {
 const extLink = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
 
 /** A group of dictionary sections for one kind of reader; null when empty. */
-function readerGroup(cls, title, koTitle, sections) {
+function readerGroup(cls, title, koTitle, sections, labelled) {
   sections = sections.filter(Boolean);
   if (!sections.length) return null;
+  // The banner only tells the two groups apart (Alex, 2026-11-07): a lone group has none.
+  if (!labelled) return el("div", { class: "group plain " + cls }, sections);
   return el("div", { class: "group " + cls }, el("h2", { class: "group-h" }, title, el("span", { class: "ko-name" }, koTitle)), sections);
 }
 
@@ -1055,12 +1057,15 @@ async function showEntry(key) {
       el("h1", null, display),
       naver,
       // 기초사전 is written for learners (English equivalents); 우리말샘 for native speakers.
-      readerGroup("for-en", "For English readers", "영어 풀이", [
-        odShown ? rootSection(page, display) : null,
-        kr.length ? krSection(kr) : null,
-        hanjaSection(page, key),
-      ]),
-      readerGroup("for-ko", "For Korean readers", "한국어 풀이", [odShown && od.length ? odSection(od, key, kr.length > 0) : null])
+      ...(() => {
+        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr) : null, hanjaSection(page, key)];
+        const koSections = [odShown && od.length ? odSection(od, key, kr.length > 0) : null];
+        const both = enSections.some(Boolean) && koSections.some(Boolean);
+        return [
+          readerGroup("for-en", "For English readers", "영어 풀이", enSections, both),
+          readerGroup("for-ko", "For Korean readers", "한국어 풀이", koSections, both),
+        ];
+      })()
     );
     window.scrollTo(0, 0);
     highlightWord(entryEl, [key], display).catch((err) => console.warn("highlight:", err));

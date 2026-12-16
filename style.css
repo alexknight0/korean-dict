@@ -1175,12 +1175,12 @@ body.chat-open {
 /* "Search bar at the bottom" on phones: the chat's bar is at the bottom, with the same padding as
    the dictionary's bar there, so both are the same size. */
 @media (max-width: 640px) {
-  body.bottom-bar #chat .chat-bar {
+  body.bottom-bar #chat:not(.typing) .chat-bar {
     order: 3;
     padding: 8px 12px max(8px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--bar);
   }
-  body.bottom-bar #chat .chat-title {
+  body.bottom-bar #chat:not(.typing) .chat-title {
     padding-top: max(8px, env(safe-area-inset-top));
   }
 }
@@ -1243,4 +1243,89 @@ body.chat-open {
 }
 .show-more:active {
   border-color: var(--accent);
+}
+
+/* ---------------------------------------------------------------- phone floating buttons (Alex, 2026-11-07)
+   On phones the settings gear is not in the bar: it floats at the bottom right just above the bar
+   (above the ✦ button), or, with the bar at the top, at the top right just below it. It goes away
+   while the bar is at the top for typing. In the chat the gear, history and new-chat buttons
+   (and Stop, while Gemini answers and the keyboard is closed) are stacked the same way. The chat's
+   bar keeps the dictionary bar's look: home, 사전, an "Ask Gemini" box, and the book where ✦ was;
+   tapping the box moves the bar to the top and shows the message box (#chat.typing). */
+.chat-ask,
+.cb-stop {
+  display: none;
+}
+@media (max-width: 640px) {
+  :root {
+    --fab-bottom: calc(66px + env(safe-area-inset-bottom) + 12px); /* just above the bottom bar */
+    --fab-top: calc(max(10px, env(safe-area-inset-top)) + 48px + 10px + 12px); /* just below the top bar */
+  }
+  header #settings-btn,
+  #chat .chat-bar .fab {
+    position: fixed;
+    right: 12px;
+    top: calc(var(--fab-top) + var(--i, 0) * 56px);
+    z-index: 2;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    margin: 0;
+    justify-content: center;
+    border: 1px solid rgba(251, 250, 247, 0.18);
+    border-radius: 50%;
+    background: var(--bar);
+    color: #fbfaf7;
+    opacity: 1;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  }
+  body.bottom-bar:not(.searching) header #settings-btn,
+  body.bottom-bar #chat:not(.typing) .chat-bar .fab {
+    top: auto;
+    bottom: calc(var(--fab-bottom) + var(--i, 0) * 56px);
+  }
+  body.bottom-bar.searching header #settings-btn,
+  body.bottom-bar #chat.typing .chat-bar .fab {
+    display: none;
+  }
+  #chat .chat-bar .fab.cb-stop {
+    display: none;
+  }
+  #chat.busy:not(.typing) .chat-bar .fab.cb-stop {
+    display: flex;
+  }
+  #chat .chat-bar .fab .cb-ic svg {
+    width: 22px;
+    height: 22px;
+  }
+  .chat-ask {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 1.1rem;
+    padding: 9px 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.28);
+    color: #fbfaf7;
+    text-overflow: ellipsis;
+  }
+  .chat-ask::placeholder {
+    color: rgba(251, 250, 247, 0.6);
+  }
+  .chat-ask:focus {
+    outline: none;
+    border-color: rgba(251, 250, 247, 0.5);
+  }
+  /* the message box only shows while typing */
+  #chat:not(.typing) .chat-form {
+    display: none;
+  }
+}
+/* A lone reader group (the other is empty or switched off) has no banner and no rail. */
+.group.plain {
+  border-left: 0;
+  padding-left: 0;
+  margin-top: 16px;
 }
