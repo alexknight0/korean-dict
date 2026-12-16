@@ -171,10 +171,10 @@ function remember(key, display, gloss) {
 
 // ------------------------------------------------------------------ result list
 
-function resultItem(key, display, gloss, level, note) {
+function resultItem(key, display, gloss, level, note, onRemove) {
   return el(
     "li",
-    null,
+    onRemove ? { class: "removable" } : null,
     el(
       "a",
       { href: wordHref(key) },
@@ -182,7 +182,8 @@ function resultItem(key, display, gloss, level, note) {
       level ? el("span", { class: "level level-" + level }, LEVEL[level] || level) : null,
       note ? el("span", { class: "note" }, note) : null,
       el("span", { class: "gloss" }, gloss)
-    )
+    ),
+    onRemove ? el("button", { class: "remove-btn", type: "button", "aria-label": "Remove " + display + " from recent", title: "Remove", onclick: () => onRemove() }, "×") : null
   );
 }
 
@@ -206,13 +207,18 @@ function showHome() {
   if (list.length) {
     showList(
       el("h2", null, "Recent", el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear")),
-      el("ul", { class: "results" }, list.map(([k, d, g]) => resultItem(k, d, g)))
+      el("ul", { class: "results" }, list.map(([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k))))
     );
   } else {
     // Nothing to show: dim the page so attention goes to the search bar.
     showList(el("p", { class: "hint empty-recent" }, "Recent searches will display here"));
     document.body.classList.add("idle");
   }
+}
+
+function removeRecent(key) {
+  localStorage.setItem("recent", JSON.stringify(recent().filter((r) => r[0] !== key)));
+  showHome();
 }
 
 function clearRecent() {

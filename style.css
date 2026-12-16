@@ -1329,3 +1329,28 @@ body.chat-open {
   padding-left: 0;
   margin-top: 16px;
 }
+
+/* recent lookups: a × at the end of each row removes just that one */
+ul.results li.removable {
+  display: flex;
+  align-items: stretch;
+}
+ul.results li.removable > a {
+  flex: 1;
+  min-width: 0;
+}
+.remove-btn {
+  flex: none;
+  width: 44px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+.remove-btn:hover,
+.remove-btn:active {
+  color: var(--fg);
+}
