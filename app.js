@@ -184,6 +184,7 @@ function resultItem(key, display, gloss, level, note, onRemove) {
       note ? el("span", { class: "note" }, note) : null,
       el("span", { class: "gloss" }, gloss)
     ),
+    learnRowButton(key, display),
     onRemove ? el("button", { class: "remove-btn", type: "button", "aria-label": "Remove " + display + " from recent", title: "Remove", onclick: () => onRemove() }, "×") : null
   );
 }
@@ -200,11 +201,34 @@ function vocabMarker(key) {
   return s;
 }
 
+/** Small "+ Learning" button after a result row's link (null when signed out). */
+function learnRowButton(key, display) {
+  if (!Vocab.active) return null;
+  const b = el("button", {
+    class: "learn-row",
+    type: "button",
+    "data-vkey": key,
+    "data-display": display,
+    title: "Mark as learning",
+    "aria-label": "Mark " + display + " as learning",
+    onclick: (e) => {
+      e.preventDefault();
+      Vocab.set(display, "learning").catch(() => {});
+    },
+  }, "+ Learning");
+  paintLearnRow(b);
+  return b;
+}
+
+function paintLearnRow(b) {
+  b.hidden = Vocab.status(b.dataset.vkey) === "learning";
+}
+
 function paintMarker(node) {
   const key = node.dataset.vkey;
   const st = Vocab.status(key);
   if (st) node.dataset.s = st; else delete node.dataset.s;
-  node.title = st ? VOCAB_LABEL[st] + (Vocab.inferred(key) ? " (guessed from the base list)" : "") : "";
+  node.title = st ? VOCAB_LABEL[st] + (Vocab.mine(key) ? " (you marked it)" : Vocab.inferred(key) ? " (guessed from the base list)" : "") : "";
   node.textContent = st ? VOCAB_LABEL[st] : "";
 }
 
@@ -213,21 +237,17 @@ function vocabBox(key, display) {
   if (!Vocab.active) return null;
   const box = el("div", { class: "vocab-box", "data-vkey": key, "data-display": display, role: "group", "aria-label": "Word status" });
   const msg = el("span", { class: "vocab-msg", role: "status" });
-  const buttons = Vocab.STATUSES.map((s) =>
-    el("button", {
-      type: "button",
-      "data-set": s,
-      onclick: async () => {
-        msg.textContent = "";
-        try {
-          await Vocab.set(display, s);
-        } catch {
-          msg.textContent = "Couldn't save";
-        }
-      },
-    }, VOCAB_LABEL[s])
-  );
-  setChildren(box, el("span", { class: "vocab-label" }, "Your status"), ...buttons, msg);
+  const save = async (s) => {
+    msg.textContent = "";
+    try {
+      await Vocab.set(display, s);
+    } catch {
+      msg.textContent = "Couldn't save";
+    }
+  };
+  const learn = el("button", { type: "button", class: "learn-btn", "data-set": "learning", onclick: () => save("learning") }, "Mark as learning");
+  const buttons = Vocab.STATUSES.map((s) => el("button", { type: "button", "data-set": s, onclick: () => save(s) }, VOCAB_LABEL[s]));
+  setChildren(box, learn, el("span", { class: "vocab-label" }, "Your status"), ...buttons, el("span", { class: "vocab-reason" }), msg);
   paintBox(box);
   return box;
 }
@@ -235,17 +255,38 @@ function vocabBox(key, display) {
 function paintBox(box) {
   const st = Vocab.status(box.dataset.vkey);
   for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
+  const learn = box.querySelector(".learn-btn");
+  if (learn) learn.textContent = st === "learning" ? "Marked as learning" : "Mark as learning";
   box.dataset.s = st;
   box.title = st === "known" && Vocab.inferred(box.dataset.vkey) ? "Known (guessed from the base list)" : st === "ignored" ? "Marked ignored" : "";
+  const note = box.querySelector(".vocab-reason");
+  if (!note) return;
+  if (!st) { note.textContent = ""; return; }
+  const key = box.dataset.vkey;
+  Vocab.reason(box.dataset.display).then((r) => {
+    // Still the same word and status when the answer arrives?
+    if (!box.isConnected || Vocab.status(key) !== st) return;
+    note.textContent = r ? VOCAB_LABEL[st] + ": " + r : "";
+    if (r) box.title = VOCAB_LABEL[st] + ": " + r;
+  });
 }
 
 /** Statuses changed (sync, sign-in or a tap): repaint what is on screen. */
 function paintVocab() {
   for (const n of document.querySelectorAll(".vs[data-vkey]")) paintMarker(n);
   for (const b of document.querySelectorAll(".vocab-box")) paintBox(b);
+  for (const b of document.querySelectorAll(".learn-row")) paintLearnRow(b);
   // Signed out in the meantime: drop the buttons.
-  if (!Vocab.active) for (const b of document.querySelectorAll(".vocab-box")) b.remove();
-  else if (!entryEl.hidden && !entryEl.querySelector(".vocab-box")) {
+  if (!Vocab.active) for (const b of document.querySelectorAll(".vocab-box, .learn-row")) b.remove();
+  else {
+    // Signed in after the rows were drawn: add the row buttons.
+    for (const a of document.querySelectorAll("ul.results li > a")) {
+      const m = a.querySelector(".vs[data-vkey]");
+      if (m && !a.parentNode.querySelector(".learn-row")) a.after(learnRowButton(m.dataset.vkey, a.querySelector(".hw").textContent));
+    }
+  }
+  if (!Vocab.active) return;
+  if (!entryEl.hidden && !entryEl.querySelector(".vocab-box")) {
     const h1 = entryEl.querySelector("h1[data-vkey]");
     if (h1) h1.after(vocabBox(h1.dataset.vkey, h1.dataset.display));
   }

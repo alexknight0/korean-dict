@@ -1418,3 +1418,56 @@ ul.results li.removable > a {
   border-color: var(--muted);
   color: var(--muted);
 }
+.vocab-reason {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.vocab-reason:empty {
+  display: none;
+}
+.vocab-box button.learn-btn {
+  flex: 1 1 100%;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border-color: var(--l2);
+  background: var(--l2);
+  color: #1b1b1b;
+}
+.vocab-box button.learn-btn[aria-pressed="true"] {
+  border-color: var(--l2);
+  color: #1b1b1b;
+}
+@media (min-width: 641px) {
+  .vocab-box button.learn-btn {
+    flex: none;
+  }
+}
+
+/* "+ Learning" after a result row (signed in only): the row's link keeps the width */
+ul.results li:has(> .learn-row) {
+  display: flex;
+  align-items: stretch;
+}
+ul.results li:has(> .learn-row) > a {
+  flex: 1;
+  min-width: 0;
+}
+.learn-row {
+  flex: none;
+  align-self: center;
+  margin: 0 6px 0 0;
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--l2);
+  background: none;
+  color: var(--l2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.learn-row[hidden] {
+  display: none;
+}

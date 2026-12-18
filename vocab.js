@@ -4,23 +4,35 @@
 // signed out, nothing here runs and the site looks as before. Every failure is swallowed:
 // the API being down or answering 403 must never break search.
 //
-// The whole Korean list is kept in localStorage and refreshed with ?since=, so result rows
-// need no per-word request. Words are keyed by their dictionary headword (lemma); rows of the
+// The effective lists (GET /effective: explicit marks, the base list, word families and loanwords
+// already applied) are kept in localStorage and refreshed on load, on focus after 5 minutes and
+// after each change, so result rows need no per-word request. If /effective is missing or fails,
+// the old whole-list ?since= sync is used quietly for the session. Words are keyed by their dictionary headword (lemma); rows of the
 // site have a key without spaces/hyphens, so lookups go through Dict.toKey(lemma).
 "use strict";
 
 const Vocab = (() => {
   const API = window.VOCAB_API || "https://vocab-api.alexknight0.workers.dev";
-  const CACHE = "korean-dict-vocab";
+  const CACHE = "korean-dict-vocab"; // old explicit list (the fallback cache)
+  const CACHE_EFF = "korean-dict-vocab-eff"; // {now, at, lists: {known, learning, ignored, unknown}}
   const SOURCE = "korean-dict";
   const OVERLAP_MS = 5000; // re-read a little before the last sync time (the API says to)
-  const REFRESH_MS = 60000; // at most one background refresh a minute
+  const REFRESH_MS = 60000; // fallback (?since=): at most one background refresh a minute
+  const EFF_MS = Number(window.VOCAB_REFRESH_MS) || 5 * 60 * 1000; // effective: refresh on focus after 5 min
+  const LISTS = ["known", "learning", "ignored", "unknown"];
   const STATUSES = ["known", "learning", "unknown"]; // what the buttons set
 
   let loadAI = null; // () => Promise<ai.js module>, set by init()
   let words = new Map(); // lemma -> {status, inferred, at}
   let byKey = new Map(); // toKey(lemma) -> status (the most recently changed lemma wins)
-  let now = 0; // the API's clock at the last sync
+  let lists = null; // effective lists {known: [lemma], ...} from the last read, or null
+  let mode = "explicit"; // what byKey was built from: "effective" | "explicit"
+  let useFallback = false; // /effective failed: use ?since= for the rest of the session
+  const own = new Map(); // lemma -> {status, at, done}: my taps, shown until a later read includes them
+  const marked = new Set(); // keys I marked this session (for the tooltip)
+  const reasons = new Map(); // lemma -> Promise<string>
+  let now = 0; // the API's clock at the last ?since= sync
+  let effNow = 0; // ... and at the last /effective read
   let active = false;
   let lastRefresh = 0;
   let running = null;
@@ -43,8 +55,18 @@ const Vocab = (() => {
 
   function rebuild() {
     byKey = new Map();
-    const rows = [...words].sort((a, b) => a[1].at - b[1].at);
-    for (const [lemma, w] of rows) byKey.set(keyOf(lemma), w);
+    if (mode === "effective" && lists) {
+      for (const st of LISTS) for (const lemma of lists[st] || []) byKey.set(keyOf(lemma), { status: st, inferred: false, at: 0 });
+    } else {
+      const rows = [...words].sort((a, b) => a[1].at - b[1].at);
+      for (const [lemma, w] of rows) byKey.set(keyOf(lemma), w);
+    }
+    for (const [lemma, o] of own) byKey.set(keyOf(lemma), { status: o.status, inferred: false, at: o.at });
+  }
+
+  /** After a successful read that began at `startedAt`: my taps it can already include are dropped. */
+  function dropOwn(startedAt) {
+    for (const [lemma, o] of own) if (o.done && o.done <= startedAt) own.delete(lemma);
   }
 
   function save() {
@@ -53,22 +75,45 @@ const Vocab = (() => {
     } catch {}
   }
 
+  function saveEff() {
+    try {
+      localStorage.setItem(CACHE_EFF, JSON.stringify({ now: effNow, at: lastRefresh, lists }));
+    } catch {}
+  }
+
   function load() {
     try {
       const c = JSON.parse(localStorage.getItem(CACHE) || "null");
-      if (!c || !Array.isArray(c.words)) return;
-      words = new Map(c.words.map(([l, status, inferred, at]) => [l, { status, inferred: !!inferred, at }]));
-      now = Number(c.now) || 0;
-      rebuild();
+      if (c && Array.isArray(c.words)) {
+        words = new Map(c.words.map(([l, status, inferred, at]) => [l, { status, inferred: !!inferred, at }]));
+        now = Number(c.now) || 0;
+      }
     } catch {}
+    try {
+      const e = JSON.parse(localStorage.getItem(CACHE_EFF) || "null");
+      if (e && e.lists && typeof e.lists === "object") {
+        lists = e.lists;
+        effNow = Number(e.now) || 0;
+        mode = "effective";
+      }
+    } catch {}
+    rebuild();
   }
 
   function clear() {
     active = false;
     words = new Map();
     byKey = new Map();
+    lists = null;
+    mode = "explicit";
+    useFallback = false;
+    lastRefresh = 0;
+    own.clear();
+    marked.clear();
+    reasons.clear();
     now = 0;
-    try { localStorage.removeItem(CACHE); } catch {}
+    effNow = 0;
+    try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); } catch {}
     changed();
   }
 
@@ -91,44 +136,116 @@ const Vocab = (() => {
     return fetch(API + path, { ...init, headers: { ...(init.headers || {}), Authorization: "Bearer " + t } });
   }
 
-  /** Reads what changed since the last sync (everything the first time). Never throws. */
+  /** Reads the effective lists. Resolves "ok", "signed-out" (cleared) or "failed" (use the old path). Never throws. */
+  async function readEffective() {
+    const startedAt = Date.now();
+    try {
+      const res = await call("/effective?lang=ko");
+      if (!res) { clear(); return "signed-out"; }
+      if (res.status === 403) { clear(); return "signed-out"; }
+      if (!res.ok) return "failed";
+      const body = await res.json();
+      if (!body || !LISTS.every((k) => Array.isArray(body[k] || []))) return "failed";
+      lists = {};
+      for (const k of LISTS) lists[k] = body[k] || [];
+      effNow = body.now || effNow;
+      mode = "effective";
+      lastRefresh = Date.now();
+      dropOwn(startedAt);
+      reasons.clear();
+      rebuild();
+      saveEff();
+      changed();
+      return "ok";
+    } catch {
+      return "failed";
+    }
+  }
+
+  /** The old path: everything changed since the last sync (everything the first time). Never throws. */
+  async function readExplicit() {
+    const startedAt = Date.now();
+    try {
+      let since = now ? Math.max(0, now - OVERLAP_MS) : 0;
+      let newNow = now;
+      let any = false;
+      for (let page = 0; page < 10; page++) {
+        const res = await call(`/words?lang=ko&since=${since}&limit=20000`);
+        if (!res) return clear(); // signed out
+        if (res.status === 403) return clear(); // not an allowed account: act as signed out
+        if (!res.ok) return;
+        const body = await res.json();
+        for (const w of body.words || []) {
+          words.set(w.lemma, { status: w.status, inferred: !!w.inferred, at: w.updated_at });
+          any = true;
+        }
+        newNow = body.now || newNow;
+        if (!body.more || !body.words?.length) break;
+        const last = body.words[body.words.length - 1].updated_at;
+        if (last <= since) break;
+        since = last;
+      }
+      now = newNow;
+      lastRefresh = Date.now();
+      mode = "explicit";
+      dropOwn(startedAt);
+      rebuild();
+      save();
+      if (any) changed();
+    } catch {
+      // offline / API down: keep showing the cached list
+    }
+  }
+
+  /** Brings the lists up to date. Never throws. */
   function refresh(force = false) {
     if (!active || !loadAI) return Promise.resolve();
     if (running) return running;
-    if (!force && Date.now() - lastRefresh < REFRESH_MS) return Promise.resolve();
+    if (!force && Date.now() - lastRefresh < (useFallback ? REFRESH_MS : EFF_MS)) return Promise.resolve();
     running = (async () => {
       try {
-        let since = now ? Math.max(0, now - OVERLAP_MS) : 0;
-        let newNow = now;
-        let any = false;
-        for (let page = 0; page < 10; page++) {
-          const res = await call(`/words?lang=ko&since=${since}&limit=20000`);
-          if (!res) return clear(); // signed out
-          if (res.status === 403) return clear(); // not an allowed account: act as signed out
-          if (!res.ok) return;
-          const body = await res.json();
-          for (const w of body.words || []) {
-            words.set(w.lemma, { status: w.status, inferred: !!w.inferred, at: w.updated_at });
-            any = true;
-          }
-          newNow = body.now || newNow;
-          if (!body.more || !body.words?.length) break;
-          const last = body.words[body.words.length - 1].updated_at;
-          if (last <= since) break;
-          since = last;
+        if (!useFallback) {
+          const r = await readEffective();
+          if (r !== "failed") return;
+          if (!active) return;
+          useFallback = true; // quietly: the old path for the rest of the session
         }
-        now = newNow;
-        lastRefresh = Date.now();
-        rebuild();
-        save();
-        if (any) changed();
-      } catch {
-        // offline / API down: keep showing the cached list
+        await readExplicit();
       } finally {
         running = null;
       }
     })();
     return running;
+  }
+
+  /** After a change: read again so family effects show (marking 공부하다 known makes 공부 known). */
+  async function refreshSoon() {
+    if (useFallback) return;
+    if (running) await running;
+    await refresh(true);
+  }
+
+  function reason(display) {
+    const lemma = lemmaOf(display);
+    if (!active || useFallback) return Promise.resolve("");
+    if (!reasons.has(lemma)) {
+      reasons.set(lemma, (async () => {
+        try {
+          const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko&effective=1`);
+          if (!res || !res.ok) { reasons.delete(lemma); return ""; }
+          const b = await res.json();
+          if (b.via === "explicit") return "you marked it";
+          if (b.via === "guess") return "guessed from the base list";
+          if (b.via === "family") return "family of " + (b.from || "a related word");
+          if (b.via === "loanword") return "loanword (assumed known)";
+          return "";
+        } catch {
+          reasons.delete(lemma);
+          return "";
+        }
+      })());
+    }
+    return reasons.get(lemma);
   }
 
   return {
@@ -138,7 +255,7 @@ const Vocab = (() => {
     init(loader) {
       loadAI = loader;
       if (hintSignedIn()) this.start();
-      else try { localStorage.removeItem(CACHE); } catch {}
+      else try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); } catch {}
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") refresh();
       });
@@ -158,13 +275,22 @@ const Vocab = (() => {
     /** The status of the entry with this key ("known" | "learning" | "unknown" | "ignored"), or "" for none. */
     status(key) { return active ? byKey.get(key)?.status || "" : ""; },
     /** True when the status was a guess (the base list), not something Alex marked. */
-    inferred(key) { return active ? !!byKey.get(key)?.inferred : false; },
+    inferred(key) { return active && mode === "explicit" ? !!byKey.get(key)?.inferred : false; },
+    /** True when I marked this entry myself this session. */
+    mine(key) { return active && marked.has(key); },
+    /** Why the word has its status ("family of 공부", ...): "" when unknown, unavailable or on failure. */
+    reason,
     /** Sets a word's status. Updates the list at once; rolls back and rejects if the API refuses. */
     async set(display, status) {
       const lemma = lemmaOf(display);
       const before = words.get(lemma);
+      const beforeOwn = own.get(lemma);
       const at = Date.now();
+      const entry = { status, at, done: 0 };
+      own.set(lemma, entry);
       words.set(lemma, { status, inferred: false, at });
+      marked.add(keyOf(lemma));
+      reasons.delete(lemma);
       rebuild();
       changed();
       try {
@@ -175,12 +301,15 @@ const Vocab = (() => {
         });
         if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
         const body = await res.json();
+        entry.done = Date.now();
         if (body.word) words.set(lemma, { status: body.word.status, inferred: !!body.word.inferred, at: body.word.updated_at });
         rebuild();
         save();
         changed();
+        refreshSoon();
       } catch (err) {
         if (before) words.set(lemma, before); else words.delete(lemma);
+        if (beforeOwn) own.set(lemma, beforeOwn); else own.delete(lemma);
         rebuild();
         changed();
         throw err;
