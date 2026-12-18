@@ -18,6 +18,60 @@ const DEFAULT_CHAT_PROMPT =
   "Keep answers short unless asked for more. Use plain text with only **bold** and '- ' bullet lists, no tables or " +
   "headings. If you are not sure about something, say so instead of guessing.";
 
+// The two "Ask AI" rows under a search list open a chat and send one of these as the first
+// message (the chat shows just "Spellcheck X" / "Define X"; Gemini gets the full text). The
+// page's search results are sent as context, so Gemini sees what the dictionary found.
+const isLatinQuery = (q) => /^[a-z\s'.,-]+$/i.test(q);
+
+const SPELL_PROMPT = (query) =>
+  [
+    "I searched my Korean–English dictionary for this, and it may not have found the word I wanted " +
+      "(the search results are in the page you can see):",
+    `"${query}"`,
+    "",
+    isLatinQuery(query)
+      ? "It is probably an English word or phrase, which I may have misspelled: then suggest the Korean words that " +
+        "translate it. It could also be Korean typed in romanisation (e.g. saranghae), or Korean typed with the " +
+        "keyboard left in English layout (두벌식 keys: dkssud = 안녕)."
+      : "I may have typed the word slightly wrong (a typo, the wrong 받침, ㅐ/ㅔ, ㅓ/ㅗ, a tense/plain consonant " +
+        "mix-up, a missing or extra syllable), I may be misremembering how it is spelled, or it may be a " +
+        "conjugated form, a phrase, slang or a spoken contraction that the dictionary doesn't list.",
+    "",
+    "Suggest the Korean dictionary words I most likely meant, most likely first, at most 5. Only suggest real " +
+      "words. Give each spelling at most once (one dictionary page covers every meaning of a spelling), with the " +
+      "meaning I most likely meant. Only repeat a word the search already found if what I typed is most likely " +
+      "right; otherwise suggest other words.",
+    "Format each as a bullet: **word** (the headword as a dictionary lists it, in Hangul; verbs and adjectives in " +
+      "their 다 form) – a short English meaning – at most 6 words on how it relates to what I typed " +
+      '(e.g. "ㅔ, not ㅐ", "past tense", "romanised").',
+  ].join("\n");
+
+const DEFINE_PROMPT = (query) =>
+  [
+    "My Korean–English dictionary has no entry for this, and I believe it is spelled correctly:",
+    `"${query}"`,
+    "",
+    "It may be slang, internet language, a new word, an abbreviation, a loanword, a dialect word, a proper noun, " +
+      "a set phrase, or a conjugated form of a word." +
+      (isLatinQuery(query) ? " It may also be Korean typed in romanisation." : ""),
+    "",
+    "If you know it as something Korean speakers actually say or write, explain it:",
+    "- **Word**: the form it is usually written in, in Hangul (verbs and adjectives in their 다 form), and its " +
+      "part of speech",
+    "- **Meaning**: in plain English, under 60 words; mention the register (slang, formal, dated...) and any " +
+      "other meanings",
+    "- **Examples**: 3 natural example sentences that use it, each with an English translation",
+    "- **Origin**: where it comes from, under 50 words (hanja with their meanings, the source language of a " +
+      "loanword, what an abbreviation is short for, how the slang arose). If you are unsure of the origin, say so.",
+    "",
+    "Do not invent a meaning. If you don't recognise it as a real word or expression, say so plainly and stop.",
+  ].join("\n");
+
+const ASK_MODES = {
+  spell: { label: (q) => `Spellcheck ${q}`, prompt: SPELL_PROMPT },
+  define: { label: (q) => `Define ${q}`, prompt: DEFINE_PROMPT },
+};
+
 // Settings dialog: the textarea shows the prompt in use; saving the default text stores "".
 {
   const box = $("#set-chat-prompt");
@@ -277,7 +331,7 @@ const chatUI = (() => {
     return node;
   }
   function paint(node, message, streaming = false) {
-    if (message.role === "user") return setChildren(node, el("p", null, message.text));
+    if (message.role === "user") return setChildren(node, el("p", null, message.label || message.text));
     const body = blocks(message.text);
     if (streaming) {
       // The blinking caret sits at the end of the last line while words are arriving.
@@ -406,6 +460,17 @@ const chatUI = (() => {
   let pendingHref = null;
   let pushed = false;
 
+  /** An Ask AI row: a new chat about the page underneath, opened with the mode's prompt. */
+  function askAbout(mode, query) {
+    if (busy) return;
+    const ctx = pageContext();
+    const { label, prompt } = ASK_MODES[mode];
+    if (panel.hidden) open();
+    current = freshChat(ctx);
+    showConversation();
+    send(prompt(query), label(query));
+  }
+
   function newChat() {
     if (busy) return;
     current = freshChat(pageContext());
@@ -472,11 +537,13 @@ const chatUI = (() => {
     panel.classList.toggle("busy", on);
   }
 
-  async function send(raw) {
+  /** `label`, if given, is what the chat shows for the user's message instead of `raw`. */
+  async function send(raw, label = "") {
     const text = raw.trim();
     if (!text || busy) return;
-    if (!current.messages.length) current.title = text.length > 48 ? text.slice(0, 47) + "…" : text;
-    current.messages.push({ role: "user", text });
+    const shown = label || text;
+    if (!current.messages.length) current.title = shown.length > 48 ? shown.slice(0, 47) + "…" : shown;
+    current.messages.push({ role: "user", text, ...(label ? { label } : {}) });
     field.value = "";
     ask.value = "";
     grow();
@@ -592,5 +659,5 @@ const chatUI = (() => {
     input.focus();
   }
 
-  return { open, close, get isOpen() { return !panel.hidden; } };
+  return { open, close, askAbout, get isOpen() { return !panel.hidden; } };
 })();

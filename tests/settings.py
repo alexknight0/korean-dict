@@ -166,8 +166,10 @@ def main():
         page.screenshot(path="/tmp/korean-dict-gap-chips.png")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
         chips.nth(1).click()
-        page.wait_for_function("() => !document.querySelector('.ai-define .ask-ai')")  # the define option started
-        page.wait_for_function("() => { const r = document.querySelector('.ai-define').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }")
+        page.wait_for_selector("#chat:not([hidden])")  # the define shortcut opened a chat
+        assert "Define" in page.inner_text(".chat-msg.user")
+        page.go_back()
+        page.wait_for_selector("#chat", state="hidden")
         page.unroute("https://www.gstatic.com/**")
         errors[:] = [e for e in errors if "ERR_FAILED" not in e and "Failed to fetch dynamically imported module" not in e]
         page.wait_for_timeout(800)  # let the smooth scroll finish

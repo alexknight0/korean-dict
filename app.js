@@ -306,13 +306,11 @@ async function search(q) {
 }
 
 // ------------------------------------------------------------------ Ask AI
-// Every search list ends with an "Ask AI" section of two rows (ai.js, Gemini):
+// Every search list ends with an "Ask AI" section of two rows. Tapping one opens a Gemini
+// chat (chat.js) that streams the answer (Alex, 2026-11-07; before, they showed a fixed
+// JSON answer in the list). The prompts are SPELL_PROMPT / DEFINE_PROMPT in chat.js.
 //   spell:  "did I misspell it?" -> the dictionary words probably meant
-//   define: "define it" -> meaning, example sentences and origin of a word the
-//           dictionary doesn't have (slang, new words); Gemini says so instead of
-//           inventing a meaning when it doesn't know the word.
-// The first tap signs in with Google and, if the account has no Gemini key yet, asks
-// for one; the key is saved to the account and reused after that.
+//   define: "define it" -> meaning, examples and origin of a word the dictionary lacks
 
 const AI_MODES = {
   spell: { title: ["Spellcheck ", ""], hint: "Find the word you meant (typos, misremembered spelling)" },
@@ -338,19 +336,7 @@ function loadAI() {
   return aiModule;
 }
 
-/** Earlier answer from ai.js's cache (localStorage, see cacheKey there), read without
-    loading ai.js. */
-function aiCached(query, mode) {
-  try {
-    const cache = JSON.parse(localStorage.getItem("korean-dict-ai") || "{}");
-    return cache[mode === "spell" ? query.trim() : mode + ":" + query.trim()] || null;
-  } catch {
-    return null;
-  }
-}
-
-/** "Ask AI" heading + one box per mode; a box shows its earlier answer if there is one
-    (e.g. after going back from a suggestion), else its row. */
+/** "Ask AI" heading + one row per mode; a row opens a chat (see askAI). */
 function aiSection(query) {
   return el(
     "div",
@@ -358,9 +344,7 @@ function aiSection(query) {
     el("h2", null, "Ask AI"),
     Object.keys(AI_MODES).map((mode) => {
       const box = el("div", { class: "ai ai-" + mode });
-      const hit = aiCached(query, mode);
-      if (hit) showAnswer(box, query, mode, hit);
-      else showAskRow(box, query, mode);
+      showAskRow(box, query, mode);
       return box;
     })
   );
@@ -377,7 +361,7 @@ function showAskRow(box, query, mode) {
         null,
         el(
           "button",
-          { type: "button", class: "row ask-ai", onpointerdown: () => loadAI().catch(() => {}), onclick: () => askAI(box, query, mode) },
+          { type: "button", class: "row ask-ai", onpointerdown: () => loadAI().catch(() => {}), onclick: () => askAI(query, mode) },
           el("span", { class: "ai-title" }, ...aiLabel(mode, query.trim())),
           el("span", { class: "gloss" }, AI_MODES[mode].hint)
         )
@@ -386,183 +370,9 @@ function showAskRow(box, query, mode) {
   );
 }
 
-function aiBusy(box, text) {
-  setChildren(box, el("p", { class: "hint ai-busy" }, el("span", { class: "spinner" }), text));
-}
-
-function showAnswer(box, query, mode, answer) {
-  return mode === "define" ? showDefinition(box, query, answer) : showSuggestions(box, query, answer);
-}
-
-/** The words the search list shows (Dictionary form + Headwords), [{word, meaning}],
-    for the spelling prompt: Gemini then knows which pages exist for the query. */
-function searchFound() {
-  const seen = new Set();
-  const found = [];
-  for (const a of resultsEl.querySelectorAll("ul.results li a")) {
-    if (a.closest(".ai-options")) continue;
-    const word = a.querySelector(".hw")?.textContent.trim();
-    if (!word || seen.has(word)) continue;
-    seen.add(word);
-    found.push({ word, meaning: a.querySelector(".gloss")?.textContent.trim() || "" });
-  }
-  return found;
-}
-
-async function askAI(box, query, mode) {
-  let user = null;
-  // Straight away, so the box shows (its row is hidden while a shortcut at the top
-  // stands in for it) and a shortcut can scroll to it.
-  aiBusy(box, "Loading…");
-  try {
-    const ai = await loadAI();
-    user = await ai.currentUser();
-    if (!user) {
-      aiBusy(box, "Signing in…");
-      user = await ai.signIn();
-    }
-    aiBusy(box, "Asking Gemini…");
-    const key = await ai.getKey(user);
-    if (!key) return keyForm(box, query, mode, user);
-    const onRetry = (text) => box.isConnected && aiBusy(box, text);
-    const answer = mode === "define" ? await ai.define(query, key, onRetry) : await ai.suggest(query, key, onRetry, searchFound());
-    if (box.isConnected) showAnswer(box, query, mode, answer);
-  } catch (err) {
-    if (!box.isConnected) return;
-    const code = err.code || "";
-    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return showAskRow(box, query, mode);
-    if (err.name === "BadKeyError") return keyForm(box, query, mode, user, "Gemini didn't accept the key: " + err.message);
-    const message =
-      code === "permission-denied"
-        ? "AI lookups only work with the site owner's Google account."
-        : code === "auth/popup-blocked"
-          ? "The sign-in popup was blocked. Allow popups for this site and try again."
-          : "AI lookup failed: " + err.message;
-    setChildren(
-      box,
-      el("p", { class: "error" }, message, " ", el("button", { class: "link", type: "button", onclick: () => askAI(box, query, mode) }, "Try again"))
-    );
-  }
-}
-
-/** Asks for a Gemini API key, saves it to the account, then asks Gemini. */
-function keyForm(box, query, mode, user, problem) {
-  const field = el("input", {
-    type: "text",
-    class: "ai-key",
-    placeholder: "Gemini API key",
-    autocomplete: "off",
-    autocapitalize: "off",
-    spellcheck: "false",
-    "aria-label": "Gemini API key",
-  });
-  const form = el(
-    "form",
-    {
-      class: "ai-key-form",
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const key = field.value.trim();
-        if (!key) return field.focus();
-        aiBusy(box, "Saving the key…");
-        try {
-          await (await loadAI()).saveKey(user, key);
-        } catch (err) {
-          return keyForm(box, query, mode, user, "Couldn't save the key: " + err.message);
-        }
-        askAI(box, query, mode);
-      },
-    },
-    field,
-    el("button", { type: "submit", class: "btn" }, "Save")
-  );
-  setChildren(
-    box,
-    problem ? el("p", { class: "error" }, problem) : null,
-    el(
-      "p",
-      { class: "hint ai-key-hint" },
-      "Paste a Gemini API key (free from ",
-      el("a", { href: "https://aistudio.google.com/apikey", target: "_blank", rel: "noopener" }, "Google AI Studio"),
-      "). It's saved to your Google account, so you only need to do this once."
-    ),
-    form
-  );
-  field.focus();
-}
-
-/** "Define it" answer: meaning, examples (word highlighted) and origin, or Gemini's "don't know". */
-async function showDefinition(box, query, d) {
-  if (!d.known) {
-    setChildren(
-      box,
-      el("p", { class: "ai-sub" }, "Definition"),
-      el("p", { class: "hint ai-unknown" }, `Gemini doesn't know ‘${query}’ as a Korean word or expression, so it didn't make up a meaning.`)
-    );
-    return;
-  }
-  const key = Dict.toKey(d.word);
-  const row = await Dict.row(key).catch(() => null);
-  if (!box.isConnected) return;
-  const inDict = row && shownRow(row) && key !== Dict.toKey(query);
-  const card = el(
-    "div",
-    { class: "ai-def" },
-    el("h3", null, d.word, d.pos ? el("span", { class: "pos" }, d.pos) : null),
-    inDict ? el("p", { class: "note" }, "In this dictionary as ", wordLink(row[1], row[0])) : null,
-    el("p", { class: "en", lang: "en" }, d.meaning),
-    d.examples.length
-      ? el("ul", { class: "ex" }, d.examples.map((x) => el("li", null, el("span", { class: "ko" }, x.ko), x.en ? el("span", { class: "tr" }, " → " + x.en) : null)))
-      : null,
-    d.origin ? el("p", { class: "ai-origin" }, el("b", null, "Origin: "), d.origin) : null
-  );
-  setChildren(box, el("p", { class: "ai-sub" }, "Definition"), card, el("p", { class: "ai-credit" }, "Written by Gemini (" + d.model + "); it can be wrong."));
-  highlightWord(card.querySelector("ul.ex"), [key, Dict.toKey(query)], d.word).catch(() => {});
-}
-
-async function showSuggestions(box, query, { suggestions, model }) {
-  // Link each guess to its dictionary page when the dictionary has it.
-  const found = await Promise.all(
-    suggestions.map(async (s) => {
-      const key = Dict.toKey(s.word);
-      try {
-        const row = await Dict.row(key);
-        if (row && shownRow(row)) return row;
-        const bases = /^[\uac00-\ud7a3]{2,}$/.test(key) ? await Dict.baseForms(key) : [];
-        const base = bases.find((b) => shownRow(b.row));
-        return base ? base.row : null;
-      } catch {
-        return null;
-      }
-    })
-  );
-  if (!box.isConnected) return;
-  // One row per page: different spellings (먹었다, 먹다) or one spelling glossed twice
-  // (시다 "sour" and 시다 "honorific of 이다") would open the same page.
-  const pages = new Set();
-  const items = suggestions.flatMap((s, i) => {
-    const r = found[i];
-    const page = r ? r[0] : "?" + s.word;
-    if (pages.has(page)) return [];
-    pages.add(page);
-    const why = s.note ? el("span", { class: "why" }, s.note) : null;
-    if (!r) {
-      return el(
-        "li",
-        null,
-        el("div", { class: "row missing" }, el("span", { class: "hw" }, s.word), why, el("span", { class: "gloss" }, [s.meaning, "not in this dictionary"].filter(Boolean).join(" · ")))
-      );
-    }
-    const item = resultItem(r[0], r[1], r[2] || s.meaning, r[3]);
-    const link = item.querySelector("a");
-    if (why) link.insertBefore(why, link.querySelector(".gloss"));
-    return item;
-  });
-  setChildren(box,
-    el("p", { class: "ai-sub" }, "Did you mean"),
-    items.length ? el("ul", { class: "results ai-results" }, items) : el("p", { class: "hint" }, "Gemini had no suggestions."),
-    el("p", { class: "ai-credit" }, "Guesses by Gemini (" + model + "); they can be wrong.")
-  );
+/** An Ask AI row was tapped: open a Gemini chat about the query (chat.js), which streams the answer. */
+function askAI(query, mode) {
+  chatUI.askAbout(mode, query.trim());
 }
 
 // ------------------------------------------------------------------ highlighting
@@ -1344,13 +1154,7 @@ window.addEventListener("popstate", routeOnce);
 for (const chip of document.querySelectorAll(".ai-chip")) {
   const mode = chip.dataset.mode;
   chip.addEventListener("pointerdown", () => loadAI().catch(() => {}));
-  chip.addEventListener("click", () => {
-    const box = resultsEl.querySelector(".ai-" + mode);
-    if (!box) return;
-    const row = box.querySelector(".ask-ai");
-    if (row) row.click(); // else it already shows its answer
-    box.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
+  chip.addEventListener("click", () => resultsEl.querySelector(`.ai-${mode} .ask-ai`)?.click());
 }
 
 // ------------------------------------------------------------------ settings dialog
