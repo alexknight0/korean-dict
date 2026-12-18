@@ -16,7 +16,9 @@ from playwright.sync_api import sync_playwright
 PORT = 8769
 FB = "https://www.gstatic.com/firebasejs/13.0.0/"
 API = "https://vocab-api.alexknight0.workers.dev"
-CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "Authorization, Content-Type", "access-control-allow-methods": "GET, PUT, POST, OPTIONS"}
+EFF = "/effective?lang=ko&probably_known=1"  # what the page asks for first
+EFF_PLAIN = "/effective?lang=ko"
+CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "Authorization, Content-Type", "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS"}
 
 FAKE_APP = "export const initializeApp = () => ({});"
 FAKE_AUTH = """
@@ -66,9 +68,20 @@ class FakeApi:
         self.puts = []
         self.auth = []
         self.clock = 10000
+        self.legacy = False  # an old API: ignores probably_known, no `reviews` in single reads, 404 on /delay
+        self.reviews = {"사과": {"count": 6, "longest": 75.04}, "바다": {"count": 1, "longest": 61}}  # lemma -> evidence
+        self.delayed = set()  # lemmas whose cutoff was delayed (no longer probably known)
+        self.posts = []
 
-    def effective(self, lemma):
-        """(status, via, from) the way the API derives it: the best row of the family decides, else loanword."""
+    def effective(self, lemma, pk=False):
+        """(status, via, from) the way the API derives it: the best row of the family decides, else loanword.
+        With pk, a word with review evidence that is learning or has no row is known via reviews (until delayed)."""
+        st = self.effective_plain(lemma)
+        if pk and lemma in self.reviews and lemma not in self.delayed and st[0] in ("learning", "none"):
+            return "known", "reviews", None
+        return st
+
+    def effective_plain(self, lemma):
         root = self.families.get(lemma, lemma)
         rows = [w for w in self.db.values() if self.families.get(w["lemma"], w["lemma"]) == root]
         if rows:
@@ -95,19 +108,26 @@ class FakeApi:
         if req.method == "GET" and path.startswith("/effective?"):
             if self.mode == "effective404":
                 return route.fulfill(status=404, headers=CORS, body='{"error":"not found"}', content_type="application/json")
+            pk = "probably_known=1" in path and not self.legacy
+            if self.mode == "pk400" and "probably_known" in path:
+                return route.fulfill(status=400, headers=CORS, body='{"error":"bad"}', content_type="application/json")
             lists = {"known": [], "learning": [], "ignored": [], "unknown": []}
-            for lemma in sorted(set(self.db) | set(self.families) | set(self.families.values()) | self.loans):
-                st, _, _ = self.effective(lemma)
+            for lemma in sorted(set(self.db) | set(self.families) | set(self.families.values()) | self.loans | set(self.reviews)):
+                st, _, _ = self.effective(lemma, pk)
                 if st != "none":
                     lists[st].append(lemma)
-            return route.fulfill(headers=CORS, body=json.dumps({"lang": "ko", **lists, "now": self.clock, "options": {}}), content_type="application/json")
+            options = {"probably_known_items": 5, "probably_known_days": 60, "overrides": 0} if pk else {}
+            return route.fulfill(headers=CORS, body=json.dumps({"lang": "ko", **lists, "now": self.clock, "options": options}), content_type="application/json")
         if req.method == "GET" and path.startswith("/words/") and "effective=1" in path:
             from urllib.parse import unquote
             lemma = unquote(path.split("?")[0].split("/words/")[1])
-            st, via, frm = self.effective(lemma)
+            pk = "probably_known=1" in path and not self.legacy
+            st, via, frm = self.effective(lemma, pk)
             body = {"lang": "ko", "lemma": lemma, "status": st if via != "none" else "unknown", "via": via, "row": self.db.get(lemma), "now": self.clock}
             if frm:
                 body["from"] = frm
+            if pk:
+                body["reviews"] = {**self.reviews.get(lemma, {"count": 0, "longest": None}), "required": 60, "items_needed": 5}
             return route.fulfill(headers=CORS, body=json.dumps(body), content_type="application/json")
         if req.method == "GET" and path.startswith("/words?"):
             since = int(path.split("since=")[1].split("&")[0])
@@ -122,6 +142,15 @@ class FakeApi:
             self.db[lemma] = word
             self.puts.append((lemma, body, path))
             return route.fulfill(headers=CORS, body=json.dumps({"applied": True, "word": word, "now": self.clock}), content_type="application/json")
+        if req.method == "POST" and path.startswith("/words/") and "/delay?" in path:
+            from urllib.parse import unquote
+            self.posts.append(path)
+            if self.legacy:
+                return route.fulfill(status=404, headers=CORS, body='{"error":"not found"}', content_type="application/json")
+            lemma = unquote(path.split("?")[0].split("/words/")[1].rsplit("/delay", 1)[0])
+            self.delayed.add(lemma)
+            self.clock += 1000
+            return route.fulfill(headers=CORS, body=json.dumps({"lemma": lemma, "delayed": True, "now": self.clock}), content_type="application/json")
         route.fulfill(status=404, headers=CORS, body="{}")
 
 
@@ -173,7 +202,7 @@ def main():
         assert page.locator(".learn-row").count() == 0
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         ctx.close()
-        print("1/10 signed out: nothing changes, SDK not loaded")
+        print("1/13 signed out: nothing changes, SDK not loaded")
 
         # 2. Signed in: markers in search results, buttons on the entry page.
         api = FakeApi()
@@ -184,7 +213,7 @@ def main():
         m = markers(page)
         assert "먹다:Known" in m, m
         assert api.auth and all(a == "Bearer fake-id-token" for a in api.auth), api.auth
-        assert api.gets[0] == "/effective?lang=ko", api.gets
+        assert api.gets[0] == EFF, api.gets
         assert not any(g.startswith("/words?") for g in api.gets), api.gets
         # A family member (공부하다 via 공부) and a loanword without a row (컴퓨터) show Known from the effective lists.
         page.goto(base + "#q=공부하다")
@@ -203,7 +232,7 @@ def main():
         assert page.get_attribute(LEARN, "aria-pressed") == "true"
         assert page.get_attribute(".vocab-box [data-set=known]", "aria-pressed") == "false"
         assert page.inner_text(".learn-btn") == "Marked as learning"
-        print("2/10 effective lists (incl. family member, loanword), status on the entry page, Bearer token sent")
+        print("2/13 effective lists (incl. family member, loanword), status on the entry page, Bearer token sent")
 
         # 3. Changing the status PUTs with source korean-dict and updates the page and the list.
         page.click(".vocab-box [data-set=known]")
@@ -217,10 +246,10 @@ def main():
         page.screenshot(path="/tmp/korean-dict-vocab-entry.png")
         # The lists are read again after the PUT, so the new status comes back from /effective.
         for _ in range(30):
-            if api.gets.index("/effective?lang=ko") != len(api.gets) - 1 or api.gets.count("/effective?lang=ko") > 1:
+            if api.gets.index(EFF) != len(api.gets) - 1 or api.gets.count(EFF) > 1:
                 break
             page.wait_for_timeout(100)
-        assert api.gets.count("/effective?lang=ko") == 2, api.gets
+        assert api.gets.count(EFF) == 2, api.gets
         page.goto(base + "#q=가다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Known')")
         assert page.locator("#results .vs[data-s=known]").first.get_attribute("title") == "Known"  # from the lists now
@@ -232,7 +261,7 @@ def main():
         page.goto(base + "#q=공부하다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
         assert api.puts[-1][0] == "공부" and api.puts[-1][1]["status"] == "learning"
-        print("3/10 PUT {status, source: korean-dict, at}; /effective re-read after it; family member flips")
+        print("3/13 PUT {status, source: korean-dict, at}; /effective re-read after it; family member flips")
 
         # 4. Reload: shown from the cache at once, then the lists are read again (not ?since=).
         api.gets.clear()
@@ -242,11 +271,11 @@ def main():
             if api.gets:
                 break
             page.wait_for_timeout(100)
-        assert api.gets and api.gets[0] == "/effective?lang=ko", api.gets
+        assert api.gets and api.gets[0] == EFF, api.gets
         assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-vocab-eff')).lists.known.length") > 0
         page.goto(base + "#q=가다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Known')")
-        print("4/10 cached lists shown, /effective read on load")
+        print("4/13 cached lists shown, /effective read on load")
 
         # 5. API down / 500: cached markers stay, search still works, no page errors.
         for mode in ("down", "500"):
@@ -263,7 +292,7 @@ def main():
             page.wait_for_selector(".vocab-msg:not(:empty)")
             assert page.get_attribute(".vocab-box [data-set=known]", "aria-pressed") == "true"
             page.goto(base + "#q=가다")
-        print("5/10 API unreachable / 500: cached markers, search fine, failed save rolled back")
+        print("5/13 API unreachable / 500: cached markers, search fine, failed save rolled back")
 
         # 6. 403 (not Alex's account): acts as signed out, cache dropped, search fine.
         api.mode = "403"
@@ -276,7 +305,7 @@ def main():
         page.wait_for_timeout(300)
         assert page.locator(".vocab-box").count() == 0
         ctx.close()
-        print("6/10 403: quietly signed-out behaviour")
+        print("6/13 403: quietly signed-out behaviour")
 
         # 7. "Mark as learning" on the entry page PUTs {status: learning, source: korean-dict}.
         api = FakeApi()
@@ -300,7 +329,7 @@ def main():
         page.goto(base + "#q=먹다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
         assert page.locator("#results .vs[data-s=learning]").first.get_attribute("title") == "Learning (you marked it)"
-        print("7/10 Mark as learning on the entry page")
+        print("7/13 Mark as learning on the entry page")
 
         # 8. "+ Learning" on result rows: PUTs, does not navigate, disappears once learning.
         page.goto(base + "#q=사랑")
@@ -317,7 +346,7 @@ def main():
         assert page.locator(".learn-row[data-display=먹다]").count() in (0, 1)
         if page.locator(".learn-row[data-display=먹다]").count():
             assert page.locator(".learn-row[data-display=먹다]").is_hidden()  # already learning
-        print("8/10 + Learning on result rows")
+        print("8/13 + Learning on result rows")
         ctx.close()
 
         # 9. /effective 404: quietly falls back to /words?since=, markers still shown, then incremental.
@@ -328,7 +357,7 @@ def main():
         page.wait_for_selector("#results li .hw")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
         assert "먹다:Known" in markers(page), markers(page)
-        assert api.gets[0] == "/effective?lang=ko" and api.gets[1].startswith("/words?lang=ko&since=0"), api.gets
+        assert api.gets[0] == EFF and api.gets[1] == EFF_PLAIN and api.gets[2].startswith("/words?lang=ko&since=0"), api.gets
         assert page.locator(".vocab-msg:not(:empty)").count() == 0
         assert page.locator("#results .vs[data-s=known]").first.get_attribute("title").endswith("(guessed from the base list)")
         api.gets.clear()
@@ -347,7 +376,7 @@ def main():
         page.wait_for_function("document.querySelector('.vocab-box [data-set=known]').getAttribute('aria-pressed') === 'true'")
         assert not any("effective=1" in g for g in api.gets), api.gets
         ctx.close()
-        print("9/10 /effective 404: falls back to /words?since= quietly")
+        print("9/13 /effective 404: falls back to /words?since= quietly")
 
         # 10. Reason text, and refresh on focus only after the interval.
         api = FakeApi()
@@ -365,7 +394,7 @@ def main():
         page.goto(base + "#w=없는말")
         page.wait_for_selector("#entry")
         page.wait_for_timeout(300)
-        effective_gets = lambda: api.gets.count("/effective?lang=ko")
+        effective_gets = lambda: api.gets.count(EFF)
         n = effective_gets()
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         page.wait_for_timeout(300)
@@ -378,7 +407,99 @@ def main():
             page.wait_for_timeout(100)
         assert effective_gets() == n + 1, api.gets
         ctx.close()
-        print("10/10 reason text on entry pages, refresh on focus after the interval")
+        print("10/13 reason text on entry pages, refresh on focus after the interval")
+
+        # 11. Known through reviews: shown as known with the reason line; Learning PUTs then POSTs delay.
+        api = FakeApi()
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=사과")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        assert "사과:Known" in markers(page), markers(page)
+        assert api.gets[0] == EFF, api.gets
+        page.goto(base + "#w=사과")
+        page.wait_for_function("document.querySelector('.vocab-reason')?.textContent === 'probably known: 6 sentences reviewed, longest interval 75 days'")
+        assert page.get_attribute(".vocab-box", "title") == "probably known: 6 sentences reviewed, longest interval 75 days"
+        assert "/words/%EC%82%AC%EA%B3%BC?lang=ko&effective=1&probably_known=1" in api.gets, api.gets
+        page.goto(base + "#w=바다")
+        page.wait_for_function("document.querySelector('.vocab-reason')?.textContent === 'probably known: 1 sentence reviewed, longest interval 61 days'")
+        page.goto(base + "#w=사과")
+        page.wait_for_selector(".learn-btn")
+        page.click(".learn-btn")
+        page.wait_for_function("document.querySelector('.learn-btn').textContent === 'Marked as learning'")
+        for _ in range(30):
+            if api.posts and api.gets.count(EFF) >= 2:
+                break
+            page.wait_for_timeout(100)
+        assert api.puts[-1][0] == "사과" and api.puts[-1][1]["status"] == "learning", api.puts
+        assert api.posts == ["/words/%EC%82%AC%EA%B3%BC/delay?lang=ko"], api.posts
+        assert "사과" in api.delayed
+        page.wait_for_timeout(300)
+        assert page.get_attribute(LEARN, "aria-pressed") == "true"  # the forced re-read shows it as learning
+        page.goto(base + "#q=사과")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
+        # A word that is not known (사랑): no delay call.
+        n = len(api.posts)
+        page.goto(base + "#w=사랑")
+        page.wait_for_selector(".learn-btn")
+        page.click(".learn-btn")
+        page.wait_for_function("document.querySelector('.learn-btn').textContent === 'Marked as learning'")
+        page.wait_for_timeout(200)
+        assert len(api.posts) == n, api.posts
+        # The result-row "+ Learning" does the same for a probably-known word.
+        page.goto(base + "#q=바다")
+        page.wait_for_selector("#results .learn-row[data-display=바다]")
+        page.locator("#results .learn-row[data-display=바다]").click()
+        page.wait_for_function("document.querySelector('.learn-row[data-display=바다]').hidden")
+        for _ in range(30):
+            if len(api.posts) > n:
+                break
+            page.wait_for_timeout(100)
+        assert api.posts[-1].startswith("/words/%EB%B0%94%EB%8B%A4/delay"), api.posts
+        ctx.close()
+        print("11/13 probably known via reviews: marker, reason line, Learning delays the cutoff")
+
+        # 12. An old API (ignores probably_known, 404 on delay): nothing breaks, no reason change.
+        api = FakeApi()
+        api.legacy = True
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=먹다")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        assert "먹다:Known" in markers(page), markers(page)
+        assert api.gets[0] == EFF, api.gets
+        page.goto(base + "#w=먹다")
+        page.wait_for_function("document.querySelector('.vocab-reason')?.textContent === 'Known: guessed from the base list'")
+        assert not any("probably_known" in g for g in api.gets if g.startswith("/words/")), api.gets  # no-pk remembered
+        page.goto(base + "#w=사과")
+        page.wait_for_selector(".learn-btn")
+        page.wait_for_timeout(300)
+        assert page.locator(".vocab-reason").inner_text() == ""
+        page.click(".learn-btn")
+        page.wait_for_function("document.querySelector('.learn-btn').textContent === 'Marked as learning'")
+        page.wait_for_timeout(300)
+        assert api.puts[-1][0] == "사과" and not api.posts, (api.puts, api.posts)
+        assert page.locator(".vocab-msg:not(:empty)").count() == 0
+        ctx.close()
+        # A Worker answering 400 to the parameter: retried once without it, still no /words?since= fallback.
+        api = FakeApi()
+        api.mode = "pk400"
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=먹다")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Known')")
+        assert api.gets[:2] == [EFF, EFF_PLAIN], api.gets
+        assert not any(g.startswith("/words?") for g in api.gets), api.gets
+        ctx.close()
+        print("12/13 old API: plain lists, no reason line change, silent missing delay; 400 retried plain")
+
+        # 13. 403 on a probably_known read still acts as signed out.
+        api = FakeApi()
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=먹다")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        api.mode = "403"
+        page.reload()
+        page.wait_for_function("localStorage.getItem('korean-dict-vocab-eff') === null")
+        ctx.close()
+        print("13/13 403 unchanged")
 
         browser.close()
     assert not errors, errors

@@ -266,8 +266,9 @@ function paintBox(box) {
   Vocab.reason(box.dataset.display).then((r) => {
     // Still the same word and status when the answer arrives?
     if (!box.isConnected || Vocab.status(key) !== st) return;
-    note.textContent = r ? VOCAB_LABEL[st] + ": " + r : "";
-    if (r) box.title = VOCAB_LABEL[st] + ": " + r;
+    const line = r.startsWith("probably known") ? r : VOCAB_LABEL[st] + ": " + r;
+    note.textContent = r ? line : "";
+    if (r) box.title = line;
   });
 }
 

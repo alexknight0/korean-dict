@@ -31,6 +31,9 @@ const Vocab = (() => {
   const own = new Map(); // lemma -> {status, at, done}: my taps, shown until a later read includes them
   const marked = new Set(); // keys I marked this session (for the tooltip)
   const reasons = new Map(); // lemma -> Promise<string>
+  const viaOf = new Map(); // lemma -> the `via` of its last single-word read ("reviews" = probably known through reviews)
+  let noPk = false; // the API has no probably_known support (learned this session): stop asking
+  let noDelay = false; // POST /words/<lemma>/delay is missing (404): stop calling it
   let now = 0; // the API's clock at the last ?since= sync
   let effNow = 0; // ... and at the last /effective read
   let active = false;
@@ -111,6 +114,9 @@ const Vocab = (() => {
     own.clear();
     marked.clear();
     reasons.clear();
+    viaOf.clear();
+    noPk = false;
+    noDelay = false;
     now = 0;
     effNow = 0;
     try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); } catch {}
@@ -140,11 +146,17 @@ const Vocab = (() => {
   async function readEffective() {
     const startedAt = Date.now();
     try {
-      const res = await call("/effective?lang=ko");
+      let res = await call("/effective?lang=ko" + (noPk ? "" : "&probably_known=1"));
+      if (res && !noPk && (res.status === 400 || res.status === 404)) {
+        noPk = true; // retry once without the parameter
+        res = await call("/effective?lang=ko");
+      }
       if (!res) { clear(); return "signed-out"; }
       if (res.status === 403) { clear(); return "signed-out"; }
       if (!res.ok) return "failed";
       const body = await res.json();
+      // An old API ignores the parameter and answers the plain lists (no options.probably_known_items).
+      if (!noPk && body && body.options?.probably_known_items === undefined) noPk = true;
       if (!body || !LISTS.every((k) => Array.isArray(body[k] || []))) return "failed";
       lists = {};
       for (const k of LISTS) lists[k] = body[k] || [];
@@ -153,6 +165,7 @@ const Vocab = (() => {
       lastRefresh = Date.now();
       dropOwn(startedAt);
       reasons.clear();
+      viaOf.clear();
       rebuild();
       saveEff();
       changed();
@@ -231,9 +244,15 @@ const Vocab = (() => {
     if (!reasons.has(lemma)) {
       reasons.set(lemma, (async () => {
         try {
-          const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko&effective=1`);
+          const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko&effective=1` + (noPk ? "" : "&probably_known=1"));
           if (!res || !res.ok) { reasons.delete(lemma); return ""; }
           const b = await res.json();
+          viaOf.set(lemma, b.via);
+          if (b.via === "reviews") {
+            const n = Number(b.reviews?.count), days = Math.round(Number(b.reviews?.longest) * 10) / 10;
+            if (!(n >= 0) || !(days >= 0)) return "";
+            return `probably known: ${n} ${n === 1 ? "sentence" : "sentences"} reviewed, longest interval ${days} days`;
+          }
           if (b.via === "explicit") return "you marked it";
           if (b.via === "guess") return "guessed from the base list";
           if (b.via === "family") return "family of " + (b.from || "a related word");
@@ -246,6 +265,14 @@ const Vocab = (() => {
       })());
     }
     return reasons.get(lemma);
+  }
+
+  /** Asks the API to push the probably-known cutoff past this word's reviews. Silent on any failure. */
+  async function delay(lemma) {
+    try {
+      const res = await call(`/words/${encodeURIComponent(lemma)}/delay?lang=ko`, { method: "POST" });
+      if (res && res.status === 404) noDelay = true;
+    } catch {}
   }
 
   return {
@@ -283,6 +310,12 @@ const Vocab = (() => {
     /** Sets a word's status. Updates the list at once; rolls back and rejects if the API refuses. */
     async set(display, status) {
       const lemma = lemmaOf(display);
+      // Known only through reviews and now marked learning: the API is told to delay the cutoff afterwards.
+      let viaReviews = false;
+      if (status === "learning" && !noPk && !noDelay && !useFallback && byKey.get(keyOf(lemma))?.status === "known") {
+        await reason(display);
+        viaReviews = viaOf.get(lemma) === "reviews";
+      }
       const before = words.get(lemma);
       const beforeOwn = own.get(lemma);
       const at = Date.now();
@@ -306,6 +339,7 @@ const Vocab = (() => {
         rebuild();
         save();
         changed();
+        if (viaReviews) await delay(lemma);
         refreshSoon();
       } catch (err) {
         if (before) words.set(lemma, before); else words.delete(lemma);
