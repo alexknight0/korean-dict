@@ -179,12 +179,76 @@ function resultItem(key, display, gloss, level, note, onRemove) {
       "a",
       { href: wordHref(key) },
       el("span", { class: "hw" }, display),
+      vocabMarker(key),
       level ? el("span", { class: "level level-" + level }, LEVEL[level] || level) : null,
       note ? el("span", { class: "note" }, note) : null,
       el("span", { class: "gloss" }, gloss)
     ),
     onRemove ? el("button", { class: "remove-btn", type: "button", "aria-label": "Remove " + display + " from recent", title: "Remove", onclick: () => onRemove() }, "×") : null
   );
+}
+
+// ------------------------------------------------------------------ word status (vocab.js)
+// Signed in, the user's status for a word (known / learning / unknown) shows as a small marker in
+// result rows and as buttons on the entry page. Signed out, none of this renders.
+
+const VOCAB_LABEL = { known: "Known", learning: "Learning", unknown: "Unknown", ignored: "Ignored" };
+
+function vocabMarker(key) {
+  const s = el("span", { class: "vs", "data-vkey": key });
+  paintMarker(s);
+  return s;
+}
+
+function paintMarker(node) {
+  const key = node.dataset.vkey;
+  const st = Vocab.status(key);
+  if (st) node.dataset.s = st; else delete node.dataset.s;
+  node.title = st ? VOCAB_LABEL[st] + (Vocab.inferred(key) ? " (guessed from the base list)" : "") : "";
+  node.textContent = st ? VOCAB_LABEL[st] : "";
+}
+
+/** Known / Learning / Unknown buttons for the entry page (null when signed out). */
+function vocabBox(key, display) {
+  if (!Vocab.active) return null;
+  const box = el("div", { class: "vocab-box", "data-vkey": key, "data-display": display, role: "group", "aria-label": "Word status" });
+  const msg = el("span", { class: "vocab-msg", role: "status" });
+  const buttons = Vocab.STATUSES.map((s) =>
+    el("button", {
+      type: "button",
+      "data-set": s,
+      onclick: async () => {
+        msg.textContent = "";
+        try {
+          await Vocab.set(display, s);
+        } catch {
+          msg.textContent = "Couldn't save";
+        }
+      },
+    }, VOCAB_LABEL[s])
+  );
+  setChildren(box, el("span", { class: "vocab-label" }, "Your status"), ...buttons, msg);
+  paintBox(box);
+  return box;
+}
+
+function paintBox(box) {
+  const st = Vocab.status(box.dataset.vkey);
+  for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
+  box.dataset.s = st;
+  box.title = st === "known" && Vocab.inferred(box.dataset.vkey) ? "Known (guessed from the base list)" : st === "ignored" ? "Marked ignored" : "";
+}
+
+/** Statuses changed (sync, sign-in or a tap): repaint what is on screen. */
+function paintVocab() {
+  for (const n of document.querySelectorAll(".vs[data-vkey]")) paintMarker(n);
+  for (const b of document.querySelectorAll(".vocab-box")) paintBox(b);
+  // Signed out in the meantime: drop the buttons.
+  if (!Vocab.active) for (const b of document.querySelectorAll(".vocab-box")) b.remove();
+  else if (!entryEl.hidden && !entryEl.querySelector(".vocab-box")) {
+    const h1 = entryEl.querySelector("h1[data-vkey]");
+    if (h1) h1.after(vocabBox(h1.dataset.vkey, h1.dataset.display));
+  }
 }
 
 const phone = window.matchMedia("(max-width: 640px)");
@@ -870,7 +934,8 @@ async function showEntry(key) {
       return;
     }
     setChildren(entryEl,
-      el("h1", null, display),
+      el("h1", { "data-vkey": key, "data-display": display }, display),
+      vocabBox(key, display),
       naver,
       // 기초사전 is written for learners (English equivalents); 우리말샘 for native speakers.
       ...(() => {
@@ -1192,6 +1257,8 @@ koreanOnlyBox.addEventListener("change", () => setKoreanOnly(koreanOnlyBox.check
 settingsDialog.addEventListener("click", (e) => e.target === settingsDialog && settingsDialog.close());
 
 Dict.init().catch(() => {});
+Vocab.on(paintVocab);
+Vocab.init(loadAI); // word statuses, only when a sign-in is remembered
 routeOnce();
 updateBar();
 // Empty home: put the cursor in the search box. Not on phones — focusing there

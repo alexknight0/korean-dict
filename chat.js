@@ -574,6 +574,7 @@ const chatUI = (() => {
       if (!user) {
         setChildren(node, thinking("Signing in…"));
         user = await ai.signIn();
+        Vocab.start(); // signed in now: show and sync word statuses
       }
       const key = await ai.getKey(user);
       if (!key) {

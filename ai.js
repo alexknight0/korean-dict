@@ -46,6 +46,11 @@ export async function currentUser() {
   return auth.currentUser;
 }
 
+/** A Firebase ID token for the vocabulary API (refreshed by the SDK when it is close to expiring). */
+export function getToken(user) {
+  return user.getIdToken();
+}
+
 /** Google sign-in popup. Call from a tap (popups need a user gesture). */
 export async function signIn() {
   const { user } = await signInWithPopup(auth, new GoogleAuthProvider());
