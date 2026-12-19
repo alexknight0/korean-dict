@@ -4,28 +4,38 @@
 // signed out, nothing here runs and the site looks as before. Every failure is swallowed:
 // the API being down or answering 403 must never break search.
 //
-// The effective lists (GET /effective: explicit marks, the base list, word families and loanwords
+// The effective statuses (GET /effective: explicit marks, the base list, word families and loanwords
 // already applied) are kept in localStorage and refreshed on load, on focus after 5 minutes and
-// after each change, so result rows need no per-word request. If /effective is missing or fails,
-// the old whole-list ?since= sync is used quietly for the session. Words are keyed by their dictionary headword (lemma); rows of the
+// after changes (a burst of marks gives one refresh, 2 s after the last), so result rows need no
+// per-word request. The first read is the full list; when the API answers with a `cursor` later reads
+// are `?since=<cursor>` (only changed rows, tombstones included). A different `rules` number, a missing
+// cursor or a cursor older than 30 days means a full read again. An answer without `cursor` (old API)
+// replaces the whole set as before. If /effective is missing or fails, the old whole-list ?since=
+// sync is used quietly for the session. Words are keyed by their dictionary headword (lemma); rows of the
 // site have a key without spaces/hyphens, so lookups go through Dict.toKey(lemma).
 "use strict";
 
 const Vocab = (() => {
   const API = window.VOCAB_API || "https://vocab-api.alexknight0.workers.dev";
   const CACHE = "korean-dict-vocab"; // old explicit list (the fallback cache)
-  const CACHE_EFF = "korean-dict-vocab-eff"; // {now, at, lists: {known, learning, ignored, unknown}}
+  const CACHE_EFF = "korean-dict-vocab-eff"; // {now, at, cursor, rules, pk, words: [[lemma, status]]} (older: {now, at, lists})
   const SOURCE = "korean-dict";
   const OVERLAP_MS = 5000; // re-read a little before the last sync time (the API says to)
   const REFRESH_MS = 60000; // fallback (?since=): at most one background refresh a minute
   const EFF_MS = Number(window.VOCAB_REFRESH_MS) || 5 * 60 * 1000; // effective: refresh on focus after 5 min
+  const SOON_MS = Number(window.VOCAB_SOON_MS) || 2000; // after a mark: refresh this long after the last one
+  const MAX_CURSOR_AGE_MS = 30 * 24 * 3600 * 1000; // an older cursor: read the full list again
   const LISTS = ["known", "learning", "ignored", "unknown"];
   const STATUSES = ["known", "learning", "unknown"]; // what the buttons set
 
   let loadAI = null; // () => Promise<ai.js module>, set by init()
   let words = new Map(); // lemma -> {status, inferred, at}
   let byKey = new Map(); // toKey(lemma) -> status (the most recently changed lemma wins)
-  let lists = null; // effective lists {known: [lemma], ...} from the last read, or null
+  let eff = null; // effective statuses lemma -> status from the last read, or null
+  let effCursor = null; // the API's cursor for ?since= (null: the API gave none, always read in full)
+  let effRules = null; // the API's `rules` number the cursor belongs to
+  let effPk = false; // whether eff was read with probably_known=1
+  let soonTimer = null;
   let mode = "explicit"; // what byKey was built from: "effective" | "explicit"
   let useFallback = false; // /effective failed: use ?since= for the rest of the session
   const own = new Map(); // lemma -> {status, at, done}: my taps, shown until a later read includes them
@@ -58,8 +68,8 @@ const Vocab = (() => {
 
   function rebuild() {
     byKey = new Map();
-    if (mode === "effective" && lists) {
-      for (const st of LISTS) for (const lemma of lists[st] || []) byKey.set(keyOf(lemma), { status: st, inferred: false, at: 0 });
+    if (mode === "effective" && eff) {
+      for (const [lemma, st] of eff) byKey.set(keyOf(lemma), { status: st, inferred: false, at: 0 });
     } else {
       const rows = [...words].sort((a, b) => a[1].at - b[1].at);
       for (const [lemma, w] of rows) byKey.set(keyOf(lemma), w);
@@ -80,7 +90,7 @@ const Vocab = (() => {
 
   function saveEff() {
     try {
-      localStorage.setItem(CACHE_EFF, JSON.stringify({ now: effNow, at: lastRefresh, lists }));
+      localStorage.setItem(CACHE_EFF, JSON.stringify({ now: effNow, at: lastRefresh, cursor: effCursor, rules: effRules, pk: effPk ? 1 : 0, words: [...eff] }));
     } catch {}
   }
 
@@ -94,8 +104,17 @@ const Vocab = (() => {
     } catch {}
     try {
       const e = JSON.parse(localStorage.getItem(CACHE_EFF) || "null");
-      if (e && e.lists && typeof e.lists === "object") {
-        lists = e.lists;
+      if (e && Array.isArray(e.words)) {
+        eff = new Map(e.words);
+        effCursor = Number.isFinite(e.cursor) ? e.cursor : null;
+        effRules = Number.isFinite(e.rules) ? e.rules : null;
+        effPk = !!e.pk;
+        effNow = Number(e.now) || 0;
+        lastRefresh = Number(e.at) || 0;
+        mode = "effective";
+      } else if (e && e.lists && typeof e.lists === "object") { // cache of an older version: shown now, read in full next
+        eff = new Map();
+        for (const st of LISTS) for (const lemma of e.lists[st] || []) eff.set(lemma, st);
         effNow = Number(e.now) || 0;
         mode = "effective";
       }
@@ -107,7 +126,12 @@ const Vocab = (() => {
     active = false;
     words = new Map();
     byKey = new Map();
-    lists = null;
+    eff = null;
+    effCursor = null;
+    effRules = null;
+    effPk = false;
+    clearTimeout(soonTimer);
+    soonTimer = null;
     mode = "explicit";
     useFallback = false;
     lastRefresh = 0;
@@ -142,34 +166,90 @@ const Vocab = (() => {
     return fetch(API + path, { ...init, headers: { ...(init.headers || {}), Authorization: "Bearer " + t } });
   }
 
-  /** Reads the effective lists. Resolves "ok", "signed-out" (cleared) or "failed" (use the old path). Never throws. */
-  async function readEffective() {
-    const startedAt = Date.now();
-    try {
-      let res = await call("/effective?lang=ko" + (noPk ? "" : "&probably_known=1"));
-      if (res && !noPk && (res.status === 400 || res.status === 404)) {
-        noPk = true; // retry once without the parameter
-        res = await call("/effective?lang=ko");
-      }
+  /** GET /effective with probably_known (dropped for good when the API refuses it). `extra` is appended to the query. */
+  async function effGet(extra) {
+    let res = await call("/effective?lang=ko" + (noPk ? "" : "&probably_known=1") + extra);
+    if (res && !noPk && (res.status === 400 || res.status === 404)) {
+      noPk = true; // retry once without the parameter
+      res = await call("/effective?lang=ko" + extra);
+    }
+    return res;
+  }
+
+  /** One full read: replaces the set. Resolves "ok", "signed-out" or "failed". */
+  async function readFull(startedAt) {
+    const res = await effGet("");
+    if (!res) { clear(); return "signed-out"; }
+    if (res.status === 403) { clear(); return "signed-out"; }
+    if (!res.ok) return "failed";
+    const body = await res.json();
+    // An old API ignores the parameter and answers the plain lists (no options.probably_known_items).
+    if (!noPk && body && body.options?.probably_known_items === undefined) noPk = true;
+    if (!body || !LISTS.every((k) => Array.isArray(body[k] || []))) return "failed";
+    const next = new Map();
+    for (const k of LISTS) for (const lemma of body[k] || []) next.set(lemma, k);
+    eff = next;
+    const hasCursor = Number.isFinite(body.cursor);
+    effCursor = hasCursor ? body.cursor : null; // no cursor: an old API, read in full every time
+    effRules = hasCursor && Number.isFinite(body.rules) ? body.rules : null;
+    effPk = !noPk;
+    finishRead(startedAt, body);
+    return "ok";
+  }
+
+  /** Reads the rows changed since the cursor (following `more`). Resolves "ok", "full" (read in full instead), "signed-out" or "failed". */
+  async function readSince(startedAt) {
+    const next = new Map(eff);
+    let since = effCursor, after = "", cursor = effCursor, last = null;
+    for (let page = 0; page < 50; page++) {
+      const res = await effGet(`&format=rows&since=${since}` + (after ? "&after=" + encodeURIComponent(after) : ""));
       if (!res) { clear(); return "signed-out"; }
       if (res.status === 403) { clear(); return "signed-out"; }
       if (!res.ok) return "failed";
+      if (effPk !== !noPk) return "full"; // the probably_known setting changed under the cursor
       const body = await res.json();
-      // An old API ignores the parameter and answers the plain lists (no options.probably_known_items).
-      if (!noPk && body && body.options?.probably_known_items === undefined) noPk = true;
-      if (!body || !LISTS.every((k) => Array.isArray(body[k] || []))) return "failed";
-      lists = {};
-      for (const k of LISTS) lists[k] = body[k] || [];
-      effNow = body.now || effNow;
-      mode = "effective";
-      lastRefresh = Date.now();
-      dropOwn(startedAt);
-      reasons.clear();
-      viaOf.clear();
-      rebuild();
-      saveEff();
-      changed();
-      return "ok";
+      if (!body || !Array.isArray(body.words) || !Number.isFinite(body.cursor)) return "full";
+      if (body.rules !== effRules) return "full"; // rules changed: the cursor says nothing about them
+      for (const w of body.words) {
+        if (w.via === "none") next.delete(w.lemma);
+        else next.set(w.lemma, w.status);
+      }
+      cursor = body.cursor;
+      last = body;
+      if (!body.more || !body.words.length) {
+        eff = next;
+        effCursor = cursor;
+        finishRead(startedAt, last);
+        return "ok";
+      }
+      since = body.cursor;
+      after = body.after || body.words[body.words.length - 1].lemma;
+    }
+    return "failed";
+  }
+
+  function finishRead(startedAt, body) {
+    effNow = body.now || effNow;
+    mode = "effective";
+    lastRefresh = Date.now();
+    dropOwn(startedAt);
+    reasons.clear();
+    viaOf.clear();
+    rebuild();
+    saveEff();
+    changed();
+  }
+
+  /** Reads the effective statuses: only what changed when a valid cursor is saved, else everything. Resolves "ok", "signed-out" (cleared) or "failed" (use the old path). Never throws. */
+  async function readEffective() {
+    const startedAt = Date.now();
+    try {
+      const usable = eff && mode === "effective" && Number.isFinite(effCursor) && Number.isFinite(effRules) && effPk === !noPk && Date.now() - lastRefresh < MAX_CURSOR_AGE_MS;
+      if (usable) {
+        const r = await readSince(startedAt);
+        if (r !== "full") return r;
+      }
+      return await readFull(startedAt);
     } catch {
       return "failed";
     }
@@ -231,11 +311,16 @@ const Vocab = (() => {
     return running;
   }
 
-  /** After a change: read again so family effects show (marking 공부하다 known makes 공부 known). */
-  async function refreshSoon() {
+  /** After a change: read again so family effects show (marking 공부하다 known makes 공부 known).
+   *  Trailing debounce: a burst of marks gives one read, SOON_MS after the last. */
+  function refreshSoon() {
     if (useFallback) return;
-    if (running) await running;
-    await refresh(true);
+    clearTimeout(soonTimer);
+    soonTimer = setTimeout(async () => {
+      soonTimer = null;
+      if (running) await running;
+      await refresh(true);
+    }, SOON_MS);
   }
 
   function reason(display) {

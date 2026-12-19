@@ -72,6 +72,40 @@ class FakeApi:
         self.reviews = {"사과": {"count": 6, "longest": 75.04}, "바다": {"count": 1, "longest": 61}}  # lemma -> evidence
         self.delayed = set()  # lemmas whose cutoff was delayed (no longer probably known)
         self.posts = []
+        self.inc = False  # an incremental API: /effective answers carry cursor and rules, ?since= returns changed rows
+        self.cursor = 100
+        self.rules = 1
+        self.stamps = {}  # lemma -> cursor value of its last change (status "none" = tombstone)
+        self.snap = {}
+        self.page = 5000  # rows per ?since= page
+
+    def universe(self):
+        return sorted(set(self.db) | set(self.families) | set(self.families.values()) | self.loans | set(self.reviews))
+
+    def bump(self):
+        """Call after changing anything the effective answer depends on: stamps the lemmas whose status changed."""
+        self.cursor += 10
+        for lemma in self.universe():
+            st = self.effective(lemma, True)[0]
+            if self.snap.get(lemma, "none") != st:
+                self.stamps[lemma] = self.cursor
+            self.snap[lemma] = st
+
+    def since_rows(self, path):
+        q = dict(p.split("=", 1) for p in path.split("?", 1)[1].split("&"))
+        since, after = int(q["since"]), q.get("after")
+        from urllib.parse import unquote
+        rows = sorted((st, l) for l, st in self.stamps.items() if st >= since and (after is None or (st, l) > (since, unquote(after))))
+        more = len(rows) > self.page
+        rows = rows[: self.page]
+        words = []
+        for st, l in rows:
+            status, via, frm = self.effective(l, True)
+            words.append({"lemma": l, "status": status if via != "none" else "unknown", "via": via})
+        body = {"lang": "ko", "words": words, "more": more, "cursor": rows[-1][0] if more else self.cursor, "rules": self.rules, "now": self.clock, "options": {"probably_known_items": 5}}
+        if more:
+            body["after"] = rows[-1][1]
+        return body
 
     def effective(self, lemma, pk=False):
         """(status, via, from) the way the API derives it: the best row of the family decides, else loanword.
@@ -111,13 +145,16 @@ class FakeApi:
             pk = "probably_known=1" in path and not self.legacy
             if self.mode == "pk400" and "probably_known" in path:
                 return route.fulfill(status=400, headers=CORS, body='{"error":"bad"}', content_type="application/json")
+            if self.inc and "since=" in path:
+                return route.fulfill(headers=CORS, body=json.dumps(self.since_rows(path)), content_type="application/json")
             lists = {"known": [], "learning": [], "ignored": [], "unknown": []}
             for lemma in sorted(set(self.db) | set(self.families) | set(self.families.values()) | self.loans | set(self.reviews)):
                 st, _, _ = self.effective(lemma, pk)
                 if st != "none":
                     lists[st].append(lemma)
             options = {"probably_known_items": 5, "probably_known_days": 60, "overrides": 0} if pk else {}
-            return route.fulfill(headers=CORS, body=json.dumps({"lang": "ko", **lists, "now": self.clock, "options": options}), content_type="application/json")
+            extra = {"cursor": self.cursor, "rules": self.rules} if self.inc else {}
+            return route.fulfill(headers=CORS, body=json.dumps({"lang": "ko", **lists, "now": self.clock, "options": options, **extra}), content_type="application/json")
         if req.method == "GET" and path.startswith("/words/") and "effective=1" in path:
             from urllib.parse import unquote
             lemma = unquote(path.split("?")[0].split("/words/")[1])
@@ -141,6 +178,8 @@ class FakeApi:
             word = {"lemma": lemma, "status": body["status"], "inferred": 0, "source": body["source"], "updated_at": body["at"]}
             self.db[lemma] = word
             self.puts.append((lemma, body, path))
+            if self.inc:
+                self.bump()
             return route.fulfill(headers=CORS, body=json.dumps({"applied": True, "word": word, "now": self.clock}), content_type="application/json")
         if req.method == "POST" and path.startswith("/words/") and "/delay?" in path:
             from urllib.parse import unquote
@@ -149,12 +188,14 @@ class FakeApi:
                 return route.fulfill(status=404, headers=CORS, body='{"error":"not found"}', content_type="application/json")
             lemma = unquote(path.split("?")[0].split("/words/")[1].rsplit("/delay", 1)[0])
             self.delayed.add(lemma)
+            if self.inc:
+                self.bump()
             self.clock += 1000
             return route.fulfill(headers=CORS, body=json.dumps({"lemma": lemma, "delayed": True, "now": self.clock}), content_type="application/json")
         route.fulfill(status=404, headers=CORS, body="{}")
 
 
-def new_page(browser, base, api, signed_in, errors, refresh_ms=None):
+def new_page(browser, base, api, signed_in, errors, refresh_ms=None, soon_ms=200):
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -163,6 +204,7 @@ def new_page(browser, base, api, signed_in, errors, refresh_ms=None):
     page.route(FB + "firebase-auth.js", js(FAKE_AUTH))
     page.route(FB + "firebase-firestore-lite.js", js(FAKE_FIRESTORE))
     page.route(API + "/**", api.handle)
+    page.add_init_script(f"window.VOCAB_SOON_MS = {soon_ms};")
     if refresh_ms:
         page.add_init_script(f"window.VOCAB_REFRESH_MS = {refresh_ms};")
     if signed_in:
@@ -202,7 +244,7 @@ def main():
         assert page.locator(".learn-row").count() == 0
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         ctx.close()
-        print("1/13 signed out: nothing changes, SDK not loaded")
+        print("1/17 signed out: nothing changes, SDK not loaded")
 
         # 2. Signed in: markers in search results, buttons on the entry page.
         api = FakeApi()
@@ -232,7 +274,7 @@ def main():
         assert page.get_attribute(LEARN, "aria-pressed") == "true"
         assert page.get_attribute(".vocab-box [data-set=known]", "aria-pressed") == "false"
         assert page.inner_text(".learn-btn") == "Marked as learning"
-        print("2/13 effective lists (incl. family member, loanword), status on the entry page, Bearer token sent")
+        print("2/17 effective lists (incl. family member, loanword), status on the entry page, Bearer token sent")
 
         # 3. Changing the status PUTs with source korean-dict and updates the page and the list.
         page.click(".vocab-box [data-set=known]")
@@ -246,7 +288,7 @@ def main():
         page.screenshot(path="/tmp/korean-dict-vocab-entry.png")
         # The lists are read again after the PUT, so the new status comes back from /effective.
         for _ in range(30):
-            if api.gets.index(EFF) != len(api.gets) - 1 or api.gets.count(EFF) > 1:
+            if api.gets.count(EFF) > 1:
                 break
             page.wait_for_timeout(100)
         assert api.gets.count(EFF) == 2, api.gets
@@ -261,7 +303,7 @@ def main():
         page.goto(base + "#q=공부하다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
         assert api.puts[-1][0] == "공부" and api.puts[-1][1]["status"] == "learning"
-        print("3/13 PUT {status, source: korean-dict, at}; /effective re-read after it; family member flips")
+        print("3/17 PUT {status, source: korean-dict, at}; /effective re-read after it; family member flips")
 
         # 4. Reload: shown from the cache at once, then the lists are read again (not ?since=).
         api.gets.clear()
@@ -272,10 +314,10 @@ def main():
                 break
             page.wait_for_timeout(100)
         assert api.gets and api.gets[0] == EFF, api.gets
-        assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-vocab-eff')).lists.known.length") > 0
+        assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-vocab-eff')).words.length") > 0
         page.goto(base + "#q=가다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Known')")
-        print("4/13 cached lists shown, /effective read on load")
+        print("4/17 cached lists shown, /effective read on load")
 
         # 5. API down / 500: cached markers stay, search still works, no page errors.
         for mode in ("down", "500"):
@@ -292,7 +334,7 @@ def main():
             page.wait_for_selector(".vocab-msg:not(:empty)")
             assert page.get_attribute(".vocab-box [data-set=known]", "aria-pressed") == "true"
             page.goto(base + "#q=가다")
-        print("5/13 API unreachable / 500: cached markers, search fine, failed save rolled back")
+        print("5/17 API unreachable / 500: cached markers, search fine, failed save rolled back")
 
         # 6. 403 (not Alex's account): acts as signed out, cache dropped, search fine.
         api.mode = "403"
@@ -305,7 +347,7 @@ def main():
         page.wait_for_timeout(300)
         assert page.locator(".vocab-box").count() == 0
         ctx.close()
-        print("6/13 403: quietly signed-out behaviour")
+        print("6/17 403: quietly signed-out behaviour")
 
         # 7. "Mark as learning" on the entry page PUTs {status: learning, source: korean-dict}.
         api = FakeApi()
@@ -329,7 +371,7 @@ def main():
         page.goto(base + "#q=먹다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
         assert page.locator("#results .vs[data-s=learning]").first.get_attribute("title") == "Learning (you marked it)"
-        print("7/13 Mark as learning on the entry page")
+        print("7/17 Mark as learning on the entry page")
 
         # 8. "+ Learning" on result rows: PUTs, does not navigate, disappears once learning.
         page.goto(base + "#q=사랑")
@@ -346,7 +388,7 @@ def main():
         assert page.locator(".learn-row[data-display=먹다]").count() in (0, 1)
         if page.locator(".learn-row[data-display=먹다]").count():
             assert page.locator(".learn-row[data-display=먹다]").is_hidden()  # already learning
-        print("8/13 + Learning on result rows")
+        print("8/17 + Learning on result rows")
         ctx.close()
 
         # 9. /effective 404: quietly falls back to /words?since=, markers still shown, then incremental.
@@ -376,7 +418,7 @@ def main():
         page.wait_for_function("document.querySelector('.vocab-box [data-set=known]').getAttribute('aria-pressed') === 'true'")
         assert not any("effective=1" in g for g in api.gets), api.gets
         ctx.close()
-        print("9/13 /effective 404: falls back to /words?since= quietly")
+        print("9/17 /effective 404: falls back to /words?since= quietly")
 
         # 10. Reason text, and refresh on focus only after the interval.
         api = FakeApi()
@@ -407,7 +449,7 @@ def main():
             page.wait_for_timeout(100)
         assert effective_gets() == n + 1, api.gets
         ctx.close()
-        print("10/13 reason text on entry pages, refresh on focus after the interval")
+        print("10/17 reason text on entry pages, refresh on focus after the interval")
 
         # 11. Known through reviews: shown as known with the reason line; Learning PUTs then POSTs delay.
         api = FakeApi()
@@ -456,7 +498,7 @@ def main():
             page.wait_for_timeout(100)
         assert api.posts[-1].startswith("/words/%EB%B0%94%EB%8B%A4/delay"), api.posts
         ctx.close()
-        print("11/13 probably known via reviews: marker, reason line, Learning delays the cutoff")
+        print("11/17 probably known via reviews: marker, reason line, Learning delays the cutoff")
 
         # 12. An old API (ignores probably_known, 404 on delay): nothing breaks, no reason change.
         api = FakeApi()
@@ -488,7 +530,7 @@ def main():
         assert api.gets[:2] == [EFF, EFF_PLAIN], api.gets
         assert not any(g.startswith("/words?") for g in api.gets), api.gets
         ctx.close()
-        print("12/13 old API: plain lists, no reason line change, silent missing delay; 400 retried plain")
+        print("12/17 old API: plain lists, no reason line change, silent missing delay; 400 retried plain")
 
         # 13. 403 on a probably_known read still acts as signed out.
         api = FakeApi()
@@ -499,7 +541,118 @@ def main():
         page.reload()
         page.wait_for_function("localStorage.getItem('korean-dict-vocab-eff') === null")
         ctx.close()
-        print("13/13 403 unchanged")
+        print("13/17 403 unchanged")
+
+        since = lambda api: [g for g in api.gets if "since=" in g]
+        full = lambda api: [g for g in api.gets if g == EFF]
+        wait_for = lambda cond: [page.wait_for_timeout(100) for _ in range(40) if not cond()]
+        stored = "JSON.parse(localStorage.getItem('korean-dict-vocab-eff'))"
+
+        # 14. Incremental API: full read once, cursor stored and sent, changed rows applied (tombstone too).
+        api = FakeApi()
+        api.inc = True
+        api.bump()
+        ctx, page = new_page(browser, base, api, True, errors, refresh_ms=300)
+        page.goto(base + "#q=컴퓨터")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        assert api.gets[0] == EFF and not since(api), api.gets
+        st = page.evaluate(stored)
+        assert st["cursor"] == api.cursor and st["rules"] == 1 and st["pk"] == 1, st
+        n = len(st["words"])
+        api.loans.discard("컴퓨터")  # a tombstone
+        api.db["사랑"] = {"lemma": "사랑", "status": "known", "inferred": 0, "source": "x", "updated_at": 9000}
+        old = api.cursor
+        api.bump()
+        page.wait_for_timeout(400)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        wait_for(lambda: since(api))
+        assert since(api) == [f"/effective?lang=ko&probably_known=1&format=rows&since={old}"], api.gets
+        assert len(full(api)) == 1, api.gets  # no second full read
+        wait_for(lambda: page.evaluate(stored)["cursor"] == api.cursor)
+        st = page.evaluate(stored)
+        assert dict(st["words"]).get("사랑") == "known" and "컴퓨터" not in dict(st["words"]) and len(st["words"]) == n - 1, st
+        assert dict(st["words"]).get("먹다") == "known"  # untouched rows are kept
+        page.goto(base + "#q=사랑")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Known')")
+        # A reload sends the saved cursor straight away.
+        api.gets.clear()
+        page.reload()
+        wait_for(lambda: api.gets)
+        assert api.gets[0].endswith(f"&format=rows&since={api.cursor}"), api.gets
+        ctx.close()
+        print("14/17 incremental: full read once, cursor stored and sent, rows and tombstones applied")
+
+        # 15. Paging (`more`/`after`), then a rules change, an old cursor and a missing cursor each force a full read.
+        api = FakeApi()
+        api.inc = True
+        api.bump()
+        ctx, page = new_page(browser, base, api, True, errors, refresh_ms=100)
+        page.goto(base + "#q=먹다")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        api.page = 1
+        api.db["가다"]["status"] = "known"; api.db["사랑"]["status"] = "learning"
+        api.bump()
+        page.wait_for_timeout(200)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        wait_for(lambda: len(since(api)) >= 2)
+        assert "&after=" in since(api)[1], since(api)
+        wait_for(lambda: dict(page.evaluate(stored)["words"]).get("사랑") == "learning")
+        assert len(full(api)) == 1, api.gets
+        # rules changed on the server: the since answer is dropped and the list is read in full
+        api.rules = 2
+        api.bump()
+        page.wait_for_timeout(200)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        wait_for(lambda: len(full(api)) == 2)
+        assert len(full(api)) == 2, api.gets
+        wait_for(lambda: page.evaluate(stored)["rules"] == 2)
+        assert page.evaluate(stored)["rules"] == 2
+        # a cursor saved more than 30 days ago
+        page.evaluate("(() => { const s = JSON.parse(localStorage.getItem('korean-dict-vocab-eff')); s.at = Date.now() - 31 * 864e5; localStorage.setItem('korean-dict-vocab-eff', JSON.stringify(s)); })()")
+        api.gets.clear()
+        page.reload()
+        wait_for(lambda: api.gets)
+        assert api.gets == [EFF], api.gets
+        ctx.close()
+        print("15/17 paging with after; rules change and 30-day-old cursor force a full read")
+
+        # 16. Old-shape API (no cursor): the whole set is replaced each time, nothing is stored for ?since=.
+        api = FakeApi()
+        ctx, page = new_page(browser, base, api, True, errors, refresh_ms=100)
+        page.goto(base + "#q=먹다")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        assert page.evaluate(stored)["cursor"] is None
+        api.loans.discard("컴퓨터")
+        api.gets.clear()
+        page.wait_for_timeout(200)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        wait_for(lambda: api.gets)
+        wait_for(lambda: "컴퓨터" not in dict(page.evaluate(stored)["words"]))
+        assert api.gets == [EFF] and not since(api), api.gets
+        assert "컴퓨터" not in dict(page.evaluate(stored)["words"])
+        ctx.close()
+        print("16/17 old-shape answers: full lists replaced, no cursor kept")
+
+        # 17. A burst of 5 marks: markers change at once, one /effective request follows the last.
+        api = FakeApi()
+        api.inc = True
+        api.bump()
+        ctx, page = new_page(browser, base, api, True, errors, soon_ms=600)
+        page.goto(base + "#q=먹다")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_timeout(300)
+        api.gets.clear()
+        page.evaluate("Promise.all(['가다', '사랑', '공부', '바다', '사과'].map((w) => Vocab.set(w, 'known')))")
+        assert page.evaluate("Vocab.status('사랑')") == "known"  # the local marker is immediate
+        wait_for(lambda: len(api.puts) == 5)
+        assert len(api.puts) == 5
+        assert not [g for g in api.gets if g.startswith("/effective")], api.gets  # still waiting for the debounce
+        wait_for(lambda: any(g.startswith("/effective") for g in api.gets))
+        page.wait_for_timeout(1000)
+        effs = [g for g in api.gets if g.startswith("/effective")]
+        assert len(effs) == 1 and "since=" in effs[0], api.gets
+        ctx.close()
+        print("17/17 burst of 5 marks: immediate markers, one /effective request")
 
         browser.close()
     assert not errors, errors
