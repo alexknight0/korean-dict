@@ -1387,8 +1387,12 @@ h2 a.link {
 }
 #quick-bar .q-spell {
   display: flex;
+  align-items: center;
   min-width: 0;
   max-width: calc(100% - 130px);
+}
+#quick-bar .q-spell > span {
+  white-space: nowrap;
 }
 #quick-bar .q-spell .q-text {
   min-width: 0;
