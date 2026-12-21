@@ -353,6 +353,30 @@ ul.results .gloss {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+ul.results li:has(.en-extra) .gloss {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+ul.results .en-extra {
+  flex-basis: 100%;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+ul.results .en-extra > .pos {
+  flex: none;
+  white-space: nowrap;
+}
+ul.results .en-extra .also {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (min-width: 560px) {
   ul.results .gloss {
     flex-basis: auto;

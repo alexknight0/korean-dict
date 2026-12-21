@@ -343,8 +343,10 @@ const ENGLISH_SHOWN = 10; // English results shown before "Show N more"
 
 /** The English search results: the closest ENGLISH_SHOWN, the rest behind a button. */
 function englishList(rows) {
-  const items = rows.map((r) => resultItem(r.key, r.disp, r.en));
+  const entries = rows.map((r) => ({ r, li: resultItem(r.key, r.disp, r.en) }));
+  const items = entries.map((x) => x.li);
   const list = el("ul", { class: "results" }, items.slice(0, ENGLISH_SHOWN));
+  for (const { r, li } of entries.slice(0, ENGLISH_SHOWN)) enrichEnglishRow(li, r);
   if (items.length <= ENGLISH_SHOWN) return list;
   const rest = items.slice(ENGLISH_SHOWN);
   const more = el(
@@ -355,11 +357,35 @@ function englishList(rows) {
       onclick: () => {
         list.append(...rest);
         more.remove();
+        for (const { r, li } of entries.slice(ENGLISH_SHOWN)) enrichEnglishRow(li, r);
       },
     },
     `Show ${rest.length} more`
   );
   return el("div", null, list, more);
+}
+
+/** English results only list the matched gloss, which doesn't tell "spread" (butter) from
+    "spread" (disease). Once shown, each row loads its 기초사전 entry and adds the level, the part of
+    speech and the other English words that entry's meanings use. Rows only from 우리말샘 stay as is. */
+async function enrichEnglishRow(li, r) {
+  const page = await Dict.entry(r.key).catch(() => null);
+  if (!page || !li.isConnected) return;
+  const lemma = r.en.toLowerCase();
+  // A sense's English lemma is often several words: "rise; spread".
+  const words = (l) => l.split(";").map((w) => w.trim()).filter(Boolean);
+  const matched = (s) => (s.en || []).some(([l]) => words(l).some((w) => w.toLowerCase() === lemma));
+  const e = (page.kr || []).find((x) => (x.senses || []).some(matched));
+  if (!e) return;
+  const sense = e.senses.find(matched);
+  const a = li.querySelector("a");
+  if (e.level && LEVEL[e.level[0]]) a.querySelector(".hw").after(el("span", { class: "level level-" + e.level[0] }, LEVEL[e.level[0]]));
+  const also = [];
+  for (const s of e.senses) for (const [l] of s.en || []) for (const w of words(l)) if (w.toLowerCase() !== lemma && !also.includes(w)) also.push(w);
+  const def = (sense.en.find(([l]) => words(l).some((w) => w.toLowerCase() === lemma)) || [])[1];
+  const extra = [hasPos(e.pos) ? label("pos", e.pos) : null, also.length ? el("span", { class: "also" }, "also: " + also.slice(0, 6).join("; ")) : null];
+  if (extra.some(Boolean)) a.append(el("span", { class: "en-extra" }, ...extra));
+  if (def) li.querySelector(".gloss").textContent = r.en + " — " + def;
 }
 
 async function search(q) {
