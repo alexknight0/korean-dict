@@ -104,9 +104,7 @@
           (<a href="https://www.unicode.org/license.txt" rel="noopener">Unicode License</a>).
         </p>
       </details>
-      <div id="gap-bar" aria-label="Ask AI shortcuts">
-        <button type="button" class="ai-chip" data-mode="spell"></button>
-        <button type="button" class="ai-chip" data-mode="define"></button>
+      <div id="gap-bar" aria-label="Shortcuts">
         <a class="ai-chip hist-chip" href="#history">Full history</a>
       </div>
       <section id="results" aria-live="polite"></section>
@@ -115,7 +113,11 @@
     </main>
 
 
-    <button id="clear-input" type="button" aria-label="Clear the search box" hidden>Clear</button>
+    <div id="quick-bar" hidden>
+      <button id="clear-input" type="button" aria-label="Clear the search box">Clear</button>
+      <button type="button" class="q-ai" data-mode="spell">✦ Spellcheck</button>
+      <button type="button" class="q-ai" data-mode="define">✦ Define</button>
+    </div>
     <script src="version.js"></script>
     <script src="deinflect.js"></script>
     <script src="data.js"></script>

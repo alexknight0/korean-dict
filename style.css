@@ -84,12 +84,6 @@ header {
   body.bottom-bar.keep-gap:not(.searching) #gap-bar {
     display: flex;
   }
-  /* An Ask AI row with a shortcut at the top isn't repeated in the list (its answer
-     still appears there), nor the heading while neither option has been used. */
-  body.bottom-bar.keep-gap:not(.searching) #gap-bar.has-ai ~ #results .ai:has(.ask-ai),
-  body.bottom-bar.keep-gap:not(.searching) #gap-bar.has-ai ~ #results .ai-options:has(.ai-spell .ask-ai):has(.ai-define .ask-ai) > h2 {
-    display: none;
-  }
 }
 #gap-bar {
   display: none;
@@ -120,14 +114,8 @@ header {
   display: none;
   text-decoration: none;
 }
-#gap-bar.has-history:not(.no-history) .hist-chip {
+#gap-bar.has-history .hist-chip {
   display: flex;
-}
-#gap-bar.has-history .ai-chip[data-mode] {
-  display: none;
-}
-#gap-bar:not(.has-ai) .ai-chip[data-mode] {
-  visibility: hidden; /* keep the room, no shortcuts (e.g. over the recent list) */
 }
 /* "✦ Spellcheck " / "✦ Define " keep their edge spaces and size; a long query is cut (…). */
 .ai-chip > span {
@@ -1314,7 +1302,7 @@ body.chat-open {
   header #settings-btn,
   #chat .chat-bar .fab {
     position: fixed;
-    right: 12px;
+    left: 12px;
     top: calc(var(--fab-top) + var(--i, 0) * 56px);
     z-index: 2;
     width: 48px;
@@ -1497,13 +1485,24 @@ h2 a.link {
   text-decoration: none;
 }
 
-/* Clear button above the keyboard while typing (phones) */
-#clear-input {
+/* Clear / Spellcheck / Define: above the keyboard while typing, above the bar otherwise (phones) */
+#quick-bar {
   position: fixed;
   right: 12px;
   bottom: 10px;
   z-index: 4;
-  padding: 9px 16px;
+  display: flex;
+  gap: 8px;
+}
+#quick-bar.above-bar {
+  bottom: calc(66px + env(safe-area-inset-bottom) + 12px);
+}
+#quick-bar[hidden],
+#clear-input[hidden] {
+  display: none;
+}
+#quick-bar button {
+  padding: 9px 14px;
   border: 1px solid var(--accent-bg);
   border-radius: 8px;
   background: var(--accent-bg);
@@ -1511,14 +1510,12 @@ h2 a.link {
   font: inherit;
   font-size: 0.92rem;
   font-weight: 600;
+  white-space: nowrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
-#clear-input[hidden] {
-  display: none;
-}
 @media (min-width: 641px) {
-  #clear-input {
+  #quick-bar {
     display: none;
   }
 }

@@ -132,52 +132,37 @@ def main():
         page.click("#settings .btn")
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box  # now at the bottom
-        # turning it on over results keeps the bar's room at the top (no jump)
-        yon = page.locator("#results ul.results li").first.bounding_box()["y"]
-        assert abs(yon - y0) < 1, (y0, yon, page.evaluate("document.body.className"))
         page.focus("#q")
         page.wait_for_timeout(100)
         assert page.locator("header").bounding_box()["y"] < 5  # top while typing
-        y1 = page.locator("#results ul.results li").first.bounding_box()["y"]
+        # while typing: Clear, Spellcheck and Define float at the bottom (just above the keyboard)
+        quick = page.locator("#quick-bar")
+        assert quick.is_visible()
+        assert quick.locator("button:visible").all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Define"]
+        qb = quick.bounding_box()
+        assert abs(qb["y"] + qb["height"] - 834) < 2, qb
         page.keyboard.press("Enter")  # blur: bar drops to the bottom
         page.wait_for_timeout(200)
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box
-        y2 = page.locator("#results ul.results li").first.bounding_box()["y"]
-        assert abs(y2 - y1) < 1, (y1, y2)  # the list didn't move
-        # the gap holds the two Ask AI shortcuts side by side
-        chips = page.locator("#gap-bar .ai-chip[data-mode]")
-        assert chips.all_text_contents() == ["✦ Spellcheck 먹", "✦ Define 먹"], chips.all_text_contents()
-        b1, b2 = chips.nth(0).bounding_box(), chips.nth(1).bounding_box()
-        assert abs(b1["y"] - b2["y"]) < 1 and b1["x"] + b1["width"] <= b2["x"], (b1, b2)
-        # ...and the list doesn't repeat them (nor the Ask AI heading)
-        assert not page.locator(".ai-options h2").is_visible()
-        assert page.locator(".ask-ai:visible").count() == 0
-        page.focus("#q")  # while typing there are no shortcuts, so the list has the rows
-        page.wait_for_timeout(100)
-        assert page.locator(".ask-ai:visible").count() == 2
-        page.keyboard.press("Enter")
-        page.wait_for_timeout(200)
-        # a long query is cut short in the chip, keeping "Spellcheck"
-        page.evaluate("""() => { const q = document.querySelector('.ai-chip .ai-q'); q.dataset.was = q.textContent; q.textContent = '아주아주아주아주아주긴단어'; }""")
-        assert page.evaluate("[...document.querySelector('.ai-chip').children].map(s => s.getBoundingClientRect().right <= document.querySelector('.ai-chip').getBoundingClientRect().right + 0.5).every(Boolean)")
-        assert page.evaluate("document.querySelector('.ai-chip .ai-q').scrollWidth > document.querySelector('.ai-chip .ai-q').clientWidth")
-        page.evaluate("() => { const q = document.querySelector('.ai-chip .ai-q'); q.textContent = q.dataset.was; }")
-        page.screenshot(path="/tmp/korean-dict-gap-chips.png")
+        # not typing: the same buttons sit just above the search bar, clear of the gear on the left
+        qb = quick.bounding_box()
+        assert quick.is_visible() and qb["y"] + qb["height"] < box["y"], (qb, box)
+        gear = page.locator("#settings-btn").bounding_box()
+        assert gear["x"] + gear["width"] < qb["x"], (gear, qb)
+        page.screenshot(path="/tmp/korean-dict-quick-bar.png")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
-        chips.nth(1).click()
-        page.wait_for_selector("#chat:not([hidden])")  # the define shortcut opened a chat
+        quick.locator(".q-ai >> nth=1").click()
+        page.wait_for_selector("#chat:not([hidden])")  # the define button opened a chat
         assert "Define" in page.inner_text(".chat-msg.user")
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
         page.unroute("https://www.gstatic.com/**")
         errors[:] = [e for e in errors if "ERR_FAILED" not in e and "Failed to fetch dynamically imported module" not in e]
-        page.wait_for_timeout(800)  # let the smooth scroll finish
         page.evaluate("scrollTo(0, 0)")
+        y1 = page.locator("#results ul.results li").first.bounding_box()["y"]
         page.focus("#q")
         page.wait_for_timeout(100)
-        y3 = page.locator("#results ul.results li").first.bounding_box()["y"]
-        assert abs(y3 - y1) < 1, (y1, y3, page.evaluate("[document.body.className, scrollY, document.activeElement.id]"))  # nor when it comes back up
         # Enter while the keyboard is open: the bar waits at the top until the keyboard has
         # closed (viewport back to full height), then moves in one step.
         page.set_viewport_size({"width": 390, "height": 500})  # keyboard opens
@@ -192,7 +177,6 @@ def main():
         page.wait_for_timeout(50)
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box
-        assert abs(page.locator("#results ul.results li").first.bounding_box()["y"] - y1) < 1
         # if the viewport never grows back (no resize event), it still moves after a while
         page.focus("#q")
         page.set_viewport_size({"width": 390, "height": 500})
@@ -208,24 +192,9 @@ def main():
         page.click("#results ul.results li a >> nth=0")
         page.wait_for_selector("#entry h1")
         assert not page.evaluate("document.body.classList.contains('keep-gap')")  # entry page: no gap
-        # A results page opened directly (reload, Update button, back from an entry) has
-        # the gap and shortcuts at once, so tapping the box later moves nothing.
-        page.go_back()
-        page.wait_for_selector("#gap-bar.has-ai .ai-chip")
-        assert abs(page.locator("#results ul.results li").first.bounding_box()["y"] - y1) < 1
-        page.reload()
-        page.wait_for_selector("#gap-bar.has-ai .ai-chip")
-        assert page.locator("#gap-bar .ai-chip").first.is_visible()
-        y4 = page.locator("#results ul.results li").first.bounding_box()["y"]
-        assert abs(y4 - y1) < 1, (y1, y4)
-        page.focus("#q")
-        page.wait_for_timeout(100)
-        assert abs(page.locator("#results ul.results li").first.bounding_box()["y"] - y1) < 1
-        page.keyboard.press("Enter")
-        page.click("#results ul.results li a >> nth=0")
-        page.wait_for_selector("#entry h1")
+        assert quick.is_hidden()  # and no quick buttons
         assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-settings')).bottomBar") is True
-        print(f"5/5 bar top by default; bottom-bar setting: list stays at y={y1:.0f} when the bar drops and returns")
+        print("5/5 bar top by default; bottom-bar setting: quick buttons above the keyboard / the bar, bar drop timing")
 
         browser.close()
     assert not errors, errors

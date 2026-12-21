@@ -89,7 +89,7 @@ def main():
         dict_bar = page.locator("header").bounding_box()
         gear = page.locator("#settings-btn").bounding_box()
         star = page.locator("#chat-btn").bounding_box()
-        assert gear["x"] >= 330 and gear["y"] + gear["height"] < dict_bar["y"] and dict_bar["y"] - (gear["y"] + gear["height"]) < 20, (gear, dict_bar)  # gear floats above the bar, bottom right
+        assert gear["x"] <= 20 and gear["y"] + gear["height"] < dict_bar["y"] and dict_bar["y"] - (gear["y"] + gear["height"]) < 20, (gear, dict_bar)  # gear floats above the bar, bottom left
         assert star["x"] > 330 and "Search" == page.get_attribute("#q", "placeholder")
         page.click("#chat-btn")
         box = page.locator("#chat").bounding_box()
@@ -125,7 +125,7 @@ def main():
         g = page.locator(".chat-bar .fab").nth(0).bounding_box()
         h = page.locator(".cb-history").bounding_box()
         n = page.locator(".cb-new").bounding_box()
-        assert g["x"] >= 330 and abs(g["x"] - back["x"]) < 20 and g["y"] + g["height"] < bar["y"], (g, bar)
+        assert g["x"] <= 20 and g["y"] + g["height"] < bar["y"], (g, bar)
         assert h["y"] + h["height"] <= g["y"] and n["y"] + n["height"] <= h["y"], (g, h, n)
         assert page.locator(".cb-stop").is_hidden()
         assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x

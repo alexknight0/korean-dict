@@ -113,6 +113,46 @@ const Dict = (() => {
     return out.sort((a, b) => a.order - b.order);
   }
 
+  // Similar-sounding jamo, for misspellings (ㄷ/ㅌ/ㄸ, ㅗ/ㅓ/ㅜ ...). Indexes into the Unicode
+  // syllable layout: 19 initials, 21 vowels, 28 finals (0 = none).
+  const SIMILAR_INITIAL = { 0: [15, 1], 1: [0, 15], 15: [0, 1], 3: [16, 4], 4: [3, 16], 16: [3, 4], 7: [17, 8], 8: [7, 17], 17: [7, 8], 12: [14, 13], 13: [12, 14], 14: [12, 13], 9: [10], 10: [9] };
+  const SIMILAR_VOWEL = { 8: [4, 13, 18], 4: [8, 13, 18, 0], 13: [8, 4, 18], 18: [13, 4, 8, 20], 1: [5, 0], 5: [1, 20], 0: [4, 1], 2: [6], 6: [2, 4], 12: [17], 17: [12], 3: [7], 7: [3], 9: [14, 10], 14: [9], 10: [15, 11, 1], 15: [10, 11, 5], 11: [10, 15, 16], 16: [20, 11], 20: [5, 18, 16], 19: [20, 18] };
+  const T_FINALS = [7, 19, 20, 22, 23, 25, 27]; // ㄷ ㅅ ㅆ ㅈ ㅊ ㅌ ㅎ all sound like [t]
+  const SIMILAR_FINAL = { 0: [21, 27], 1: [24, 2], 2: [1, 24], 24: [1, 2], 17: [26], 26: [17], 4: [16, 21], 16: [4, 21], 21: [4, 16, 0] };
+  for (const f of T_FINALS) SIMILAR_FINAL[f] = T_FINALS.filter((x) => x !== f);
+
+  /** Spellings one similar jamo away from a Hangul key (at most `limit`). */
+  function similarSpellings(key, limit = 80) {
+    const chars = Array.from(key);
+    const out = [];
+    chars.forEach((ch, i) => {
+      const code = ch.codePointAt(0) - 0xac00;
+      if (code < 0 || code > 11171) return;
+      const jong = code % 28;
+      const jung = ((code - jong) / 28) % 21;
+      const cho = Math.floor(code / 588);
+      const swap = (c, v, j) => chars.slice(0, i).join("") + String.fromCodePoint(0xac00 + (c * 21 + v) * 28 + j) + chars.slice(i + 1).join("");
+      for (const v of SIMILAR_VOWEL[jung] || []) out.push(swap(cho, v, jong));
+      for (const j of SIMILAR_FINAL[jong] || []) out.push(swap(cho, jung, j));
+      for (const c of SIMILAR_INITIAL[cho] || []) out.push(swap(c, jung, jong));
+    });
+    return out.slice(0, limit);
+  }
+
+  /** Index rows of dictionary words spelled almost like `key` (one similar jamo changed),
+      learner words first. Used when a search finds nothing. */
+  async function similar(key) {
+    const rows = new Map();
+    await Promise.all(
+      similarSpellings(key).map(async (spelling) => {
+        const found = [await row(spelling).catch(() => null)];
+        if (Array.from(spelling).length >= 2) for (const b of await baseForms(spelling).catch(() => [])) found.push(b.row);
+        for (const r of found) if (r && !rows.has(r[0])) rows.set(r[0], { row: r, spelling });
+      })
+    );
+    return [...rows.values()];
+  }
+
   /** English -> Korean: [{en, key, disp}]. krOnly: skip English from 우리말샘 translations. */
   async function english(q, krOnly = false) {
     const tokens = (q.toLowerCase().match(/[a-z]+/g) || []).filter(
@@ -164,5 +204,5 @@ const Dict = (() => {
     return load(`hw/${ch.codePointAt(0).toString(16)}.json.gz`);
   }
 
-  return { init, toKey, prefixRows, row, entry, aliases, baseForms, english, hanja, hanjaWords };
+  return { init, toKey, prefixRows, row, entry, aliases, baseForms, similar, english, hanja, hanjaWords };
 })();

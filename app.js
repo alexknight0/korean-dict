@@ -258,9 +258,8 @@ function showList(...nodes) {
   setChildren(resultsEl, ...nodes);
   // The Ask AI shortcuts at the top only make sense when the list has an Ask AI section.
   const ai = resultsEl.querySelector(".ai-options");
-  $("#gap-bar").classList.toggle("has-ai", !!ai);
   $("#gap-bar").classList.remove("has-history");
-  if (ai) for (const chip of document.querySelectorAll(".ai-chip[data-mode]")) setChildren(chip, ...aiLabel(chip.dataset.mode, ai.dataset.query));
+  syncQuick();
 }
 
 function showHome() {
@@ -272,13 +271,12 @@ function showHome() {
     const row = ([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k));
     showList(
       el("h2", null, "Recent", el("span", { class: "h2-actions" },
-        list.length > RECENT_SHOWN ? el("a", { class: "link", href: "#history" }, "Full history") : null,
+        el("a", { class: "link", href: "#history" }, "Full history"),
         el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear"))),
       el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
     // The strip the bottom bar leaves at the top holds a Full history button.
     $("#gap-bar").classList.add("has-history");
-    $("#gap-bar").classList.toggle("no-history", list.length <= RECENT_SHOWN);
     if (document.activeElement !== input) keepGap();
   } else {
     // Nothing to show: dim the page so attention goes to the search bar.
@@ -383,7 +381,7 @@ async function enrichEnglishRow(li, r) {
   const also = [];
   for (const s of e.senses) for (const [l] of s.en || []) for (const w of words(l)) if (w.toLowerCase() !== lemma && !also.includes(w)) also.push(w);
   const def = (sense.en.find(([l]) => words(l).some((w) => w.toLowerCase() === lemma)) || [])[1];
-  const extra = [hasPos(e.pos) ? label("pos", e.pos) : null, also.length ? el("span", { class: "also" }, "also: " + also.slice(0, 6).join("; ")) : null];
+  const extra = [hasPos(e.pos) ? label("pos", e.pos) : null, also.length ? el("span", { class: "also" }, "also: " + also.slice(0, 3).join("; ")) : null];
   if (extra.some(Boolean)) a.append(el("span", { class: "en-extra" }, ...extra));
   if (def) li.querySelector(".gloss").textContent = r.en + " — " + def;
 }
@@ -434,7 +432,19 @@ async function search(q) {
       parts.push(el("h2", null, "Headwords")); // always labelled: the Ask AI section follows
       parts.push(el("ul", { class: "results" }, [...exact, ...rest].map((r) => resultItem(r[0], r[1], r[2], r[3]))));
     }
-    if (!parts.length) parts.push(el("p", { class: "hint" }, "No results."));
+    if (!parts.length) {
+      parts.push(el("p", { class: "hint" }, "No results."));
+      showList(...parts, aiSection(query));
+      // Nothing found: try spellings with a similar-sounding letter changed (ㄷ/ㅌ, ㅗ/ㅓ...).
+      if (hangul) {
+        const sim = (await Dict.similar(key)).filter((s) => shownRow(s.row));
+        if (token !== searchToken || !sim.length) return;
+        sim.sort((a, b) => (b.row[3] ? 1 : 0) - (a.row[3] ? 1 : 0));
+        const list = el("div", null, el("h2", null, "Did you mean"), el("ul", { class: "results" }, sim.slice(0, 8).map(({ row: r }) => resultItem(r[0], r[1], r[2], r[3]))));
+        resultsEl.querySelector(".hint").after(list);
+        return;
+      }
+    }
     parts.push(aiSection(query));
     showList(...parts);
   } catch (err) {
@@ -1102,7 +1112,7 @@ function route() {
   // Results pages always keep the top bar's room while the bar is at the bottom (also when
   // opened directly, e.g. after a reload or Update, so tapping the box moves nothing);
   // other pages start at the top anyway.
-  if (hash === "history" || params.has("w") || params.has("h")) document.body.classList.remove("keep-gap");
+  if (hash === "history" || params.has("w") || params.has("h") || params.has("q")) document.body.classList.remove("keep-gap"); // only the recent list keeps the gap
   if (hash === "history") {
     input.value = "";
     showHistory();
@@ -1118,12 +1128,12 @@ function route() {
     if (input.value !== q) input.value = q;
     document.title = "사전";
     search(q); // shows #results synchronously, so keepGap can check it
-    if (document.activeElement !== input) keepGap();
   } else {
     input.value = "";
     document.title = "사전";
     showHome();
   }
+  syncQuick();
 }
 
 let debounce;
@@ -1216,7 +1226,7 @@ function moveBar() {
 
 /** Bottom bar over a results list: keep the room the top bar takes (see updateBar). */
 function keepGap() {
-  if (!settings.bottomBar || resultsEl.hidden) return;
+  if (!settings.bottomBar || resultsEl.hidden || !$("#gap-bar").classList.contains("has-history")) return;
   const body = document.body;
   // The height the bar has at the top. If it is at the bottom now (e.g. a results page
   // opened by a reload or the Update button), measure it as if at the top: the class
@@ -1253,22 +1263,41 @@ function updateBar() {
 input.addEventListener("focus", updateBar);
 input.addEventListener("blur", () => setTimeout(updateBar, 0));
 
-// "Clear" button just above the on-screen keyboard (phones) while typing: fixed to the
-// bottom of the layout viewport, which the keyboard shrinks (interactive-widget=
-// resizes-content). Pressing it keeps focus so the keyboard stays open.
-const clearBtn = $("#clear-input");
-const syncClear = () => { clearBtn.hidden = !(document.activeElement === input && input.value); };
-input.addEventListener("focus", syncClear);
-input.addEventListener("input", syncClear);
-input.addEventListener("blur", () => setTimeout(syncClear, 0));
-clearBtn.addEventListener("pointerdown", (e) => e.preventDefault());
-clearBtn.addEventListener("mousedown", (e) => e.preventDefault());
-clearBtn.addEventListener("click", () => {
+// Quick buttons (phones): Clear, Spellcheck and Define float just above the on-screen keyboard
+// while typing (fixed to the bottom of the layout viewport, which the keyboard shrinks:
+// interactive-widget=resizes-content), and sit above the search bar over a search list when
+// the keyboard is closed. Pressing one keeps focus, so the keyboard stays open for Clear.
+const quickBar = $("#quick-bar");
+function syncQuick() {
+  const typing = document.activeElement === input;
+  const hasAI = !resultsEl.hidden && !!resultsEl.querySelector(".ai-options");
+  const show = typing ? !!input.value.trim() : hasAI && !(typeof chatUI !== "undefined" && chatUI.isOpen);
+  quickBar.hidden = !show;
+  quickBar.classList.toggle("above-bar", !typing && settings.bottomBar);
+  // Nothing to clear when the box is empty (not typing: the box shows the search).
+  $("#clear-input").hidden = !input.value;
+}
+input.addEventListener("focus", syncQuick);
+input.addEventListener("input", syncQuick);
+input.addEventListener("blur", () => setTimeout(syncQuick, 0));
+quickBar.addEventListener("pointerdown", (e) => e.preventDefault());
+quickBar.addEventListener("mousedown", (e) => e.preventDefault());
+$("#clear-input").addEventListener("click", () => {
   input.value = "";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.focus();
-  syncClear();
+  syncQuick();
 });
+for (const btn of quickBar.querySelectorAll(".q-ai")) {
+  btn.addEventListener("pointerdown", () => loadAI().catch(() => {}));
+  btn.addEventListener("click", () => {
+    const typing = document.activeElement === input;
+    const query = (typing ? input.value : resultsEl.querySelector(".ai-options")?.dataset.query || input.value).trim();
+    if (!query) return;
+    if (typing) input.blur();
+    askAI(query, btn.dataset.mode);
+  });
+}
 
 // Dismissing the keyboard (Android back/down button, iOS swipe) leaves the box focused,
 // so when the viewport grows back, blur the box so the bar returns to the bottom (only
@@ -1306,15 +1335,6 @@ function routeOnce() {
 }
 window.addEventListener("hashchange", routeOnce);
 window.addEventListener("popstate", routeOnce);
-
-// Ask AI shortcuts in the gap the bottom bar leaves at the top of a results list
-// (#gap-bar, shown by CSS with body.keep-gap): run that option of the list's Ask AI
-// section and scroll down to it.
-for (const chip of document.querySelectorAll(".ai-chip[data-mode]")) {
-  const mode = chip.dataset.mode;
-  chip.addEventListener("pointerdown", () => loadAI().catch(() => {}));
-  chip.addEventListener("click", () => resultsEl.querySelector(`.ai-${mode} .ask-ai`)?.click());
-}
 
 // ------------------------------------------------------------------ settings dialog
 

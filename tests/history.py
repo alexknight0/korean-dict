@@ -77,8 +77,22 @@ def main():
         assert page.evaluate("localStorage.getItem('recent')") is None
         print("3/4 Clear removes the full history too")
 
-        # 4. Clear button above the keyboard while typing.
+        # 3b. A short history (under 50) still has the button at the top.
+        page.evaluate("localStorage.setItem('recent', JSON.stringify([['a','가','x'],['b','나','y']]))")
         page.goto(base + "#")
+        page.reload()
+        page.wait_for_selector("#results ul.results li")
+        assert page.locator("#gap-bar .hist-chip").is_visible()
+
+        # 3c. No results: spellings with a similar letter are tried (ㅅ/ㅆ, 받침).
+        page.goto(base + "#q=먹엇다")
+        page.wait_for_selector("#results h2 >> text=Did you mean", timeout=15000)
+        assert "먹다" in page.locator("#results .hw").all_inner_texts()
+
+        # 4. Clear button above the keyboard while typing.
+        page.evaluate("localStorage.removeItem('recent')")
+        page.goto(base + "#")
+        page.reload()
         page.wait_for_selector("#q")
         assert page.locator("#clear-input").is_hidden()
         page.click("#q")
@@ -95,6 +109,7 @@ def main():
         print("4/4 Clear button")
         ctx.close()
         browser.close()
+    errors = [e for e in errors if "404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all ok")
 

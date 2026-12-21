@@ -155,7 +155,7 @@ const chatUI = (() => {
   // open book for "back to the dictionary" (not an x: the chat is kept, not closed).
   const ICON_BACK = "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z";
   const ICON_HISTORY = "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01";
-  const ICON_NEW = "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v6M9 10h6";
+  const ICON_NEW = "M12 5v14M5 12h14"; // plus
   const icon = (d) => {
     const span = el("span", { class: "cb-ic", "aria-hidden": "true" });
     span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
