@@ -92,7 +92,7 @@ def main():
 
         page.route("https://generativelanguage.googleapis.com/**", fake_gemini)
 
-        # 1. Search lists have no Ask AI section any more; the quick buttons do it. The Firebase SDK
+        # 1. Search lists have no Ask AI section; the quick buttons do it. The Firebase SDK
         #    only loads once one is pressed.
         page.goto(base + "#q=먹엇다")
         page.wait_for_selector("#results .hint, #results ul.results")

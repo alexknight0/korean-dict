@@ -57,7 +57,7 @@ def main():
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box  # phone: search bar at bottom
         page.set_viewport_size({"width": 1000, "height": 800})
-        assert abs(page.locator("header").bounding_box()["y"] - 46) < 1  # desktop: at top, under the top strip
+        assert page.locator("header").bounding_box()["y"] == 0  # desktop: at top
         page.set_viewport_size({"width": 390, "height": 844})
         print("1/7 home ok (bar bottom on phone, top on desktop)")
 
@@ -68,7 +68,7 @@ def main():
         assert "eat" in gloss, gloss
         ys = [b["y"] for b in (l.bounding_box() for l in page.locator("#results ul.results li").all()[:3])]
         assert ys[0] < ys[1] < ys[2], ys  # top-down
-        assert abs(page.locator("header").bounding_box()["y"] - 46) < 1  # bar moved to the top (under the strip) while searching
+        assert page.locator("header").bounding_box()["y"] < 5  # bar moved to the top while searching
         print("2/7 exact search ok (bar at top while searching):", r[:5], gloss)
         # simulate the on-screen keyboard opening then being dismissed
         page.set_viewport_size({"width": 390, "height": 500})

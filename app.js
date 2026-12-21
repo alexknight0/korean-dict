@@ -258,11 +258,9 @@ function showList(...nodes) {
   $("#credit").hidden = true; // attribution only on entry pages
   setChildren(resultsEl, ...nodes);
   delete resultsEl.dataset.query; // search() sets it again for a list of search results
-  histChip().hidden = true; // shown again by the recent list and the history page
+  $("#gap-bar").classList.remove("has-history");
   syncQuick();
 }
-
-const histChip = () => $("#top-strip .hist-chip");
 
 /** A list of search results for `query`: the quick buttons (Spellcheck, Ask AI) work on it. */
 function showResults(query, ...nodes) {
@@ -280,15 +278,18 @@ function showHome() {
     const row = ([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k));
     showList(
       el("h2", null, "Recent", el("span", { class: "h2-actions" },
+        el("a", { class: "link", href: "#history" }, "Full history"),
         el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear"))),
       el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
     // The strip the bottom bar leaves at the top holds a Full history button.
     setHistoryChip();
+    if (document.activeElement !== input) keepGap();
   } else {
     // Nothing to show: dim the page so attention goes to the search bar.
     showList(el("p", { class: "hint empty-recent" }, "Recent searches will display here"));
     document.body.classList.add("idle");
+    document.body.classList.remove("keep-gap");
   }
 }
 
@@ -334,11 +335,13 @@ function showHistory(filter = "") {
 
 /** The strip's button: "Full history" on the recent list, "Back to search" on the history page. */
 function setHistoryChip() {
-  const chip = histChip();
+  const bar = $("#gap-bar");
+  const chip = bar.querySelector(".hist-chip");
   const inHistory = document.body.classList.contains("history-mode");
   chip.textContent = inHistory ? "Back to search" : "Full history";
   chip.setAttribute("href", inHistory ? "#" : "#history");
-  chip.hidden = false;
+  bar.classList.add("has-history"); // showList clears it
+  if (document.activeElement !== input) keepGap();
 }
 
 /** Leaving the history page: normal search box again. */
@@ -1130,6 +1133,7 @@ function route() {
   // opened directly, e.g. after a reload or Update, so tapping the box moves nothing);
   // other pages start at the top anyway.
   if (hash !== "history") leaveHistoryMode();
+  if (params.has("w") || params.has("h") || params.has("q")) document.body.classList.remove("keep-gap"); // only the recent list keeps the gap
   if (hash === "history") {
     if (!document.body.classList.contains("history-mode")) input.value = "";
     showHistory(input.value);
@@ -1144,7 +1148,7 @@ function route() {
     const q = params.get("q");
     if (input.value !== q) input.value = q;
     document.title = "사전";
-    search(q);
+    search(q); // shows #results synchronously, so keepGap can check it
   } else {
     input.value = "";
     document.title = "사전";
@@ -1222,15 +1226,38 @@ input.addEventListener("focus", () => {
   }
 });
 
+$("#home").addEventListener("click", () => {
+  input.value = "";
+  setTimeout(() => input.focus(), 0);
+});
+
 // Setting "Search bar at the bottom" (body.bottom-bar, phones only): the bar sits at the
 // bottom and moves to the top (CSS body.searching) while the search box is focused,
-// i.e. while typing (under the top strip, which is always there).
+// i.e. while typing. When it drops back down over a results list, body.keep-gap keeps
+// the room it took at the top, so the list doesn't jump up (Alex found the jump
+// jarring); the gap goes when the page changes or the box is focused again.
 function moveBar() {
   clearTimeout(barTimer);
   barTimer = null;
   const body = document.body;
   const searching = document.activeElement === input;
+  if (body.classList.contains("searching") && !searching) keepGap();
+  if (searching) body.classList.remove("keep-gap");
   body.classList.toggle("searching", searching);
+}
+
+/** Bottom bar over a results list: keep the room the top bar takes (see updateBar). */
+function keepGap() {
+  if (!settings.bottomBar || resultsEl.hidden || !$("#gap-bar").classList.contains("has-history")) return;
+  const body = document.body;
+  // The height the bar has at the top. If it is at the bottom now (e.g. a results page
+  // opened by a reload or the Update button), measure it as if at the top: the class
+  // change and measurement happen in one task, so nothing is painted in between.
+  const atBottom = !body.classList.contains("searching");
+  if (atBottom) body.classList.add("searching");
+  body.style.setProperty("--bar-h", $("header").offsetHeight + "px");
+  if (atBottom) body.classList.remove("searching");
+  body.classList.add("keep-gap");
 }
 
 // The on-screen keyboard, seen through the visual viewport: it shrinks when the
@@ -1265,15 +1292,10 @@ input.addEventListener("blur", () => setTimeout(updateBar, 0));
 const quickBar = $("#quick-bar");
 function syncQuick() {
   const typing = document.activeElement === input;
-  const hasQuery = !!resultsEl.dataset.query && !resultsEl.hidden;
-  const inHistory = document.body.classList.contains("history-mode");
-  const chatOpen = typeof chatUI !== "undefined" && chatUI.isOpen;
-  // Typing: Clear + the AI buttons once there is text. Otherwise: Spellcheck / Ask AI over search
-  // results, and just Ask AI (opens the chat about the page) everywhere else.
-  const show = typing ? !!input.value.trim() : !inHistory && !chatOpen && !document.body.classList.contains("idle");
+  const hasAI = !resultsEl.hidden && !!resultsEl.dataset.query;
+  const show = typing ? !!input.value.trim() : hasAI && !(typeof chatUI !== "undefined" && chatUI.isOpen);
   quickBar.hidden = !show;
   quickBar.classList.toggle("above-bar", !typing && settings.bottomBar);
-  quickBar.classList.toggle("no-query", !typing && !hasQuery);
   // Nothing to clear when the box is empty (not typing: the box shows the search).
   $("#clear-input").hidden = !input.value;
 }
@@ -1292,9 +1314,9 @@ for (const btn of quickBar.querySelectorAll(".q-ai")) {
   btn.addEventListener("pointerdown", () => loadAI().catch(() => {}));
   btn.addEventListener("click", () => {
     const typing = document.activeElement === input;
-    const query = (typing ? input.value : resultsEl.dataset.query || "").trim();
+    const query = (typing ? input.value : resultsEl.dataset.query || input.value).trim();
+    if (!query) return;
     if (typing) input.blur();
-    if (!query) return chatUI.open(); // not on a search list: just open the chat about this page
     askAI(query, btn.dataset.mode);
   });
 }
@@ -1354,8 +1376,11 @@ const applyBottomBar = () => document.body.classList.toggle("bottom-bar", settin
 applyBottomBar();
 bottomBarBox.addEventListener("change", () => {
   saveSetting("bottomBar", bottomBarBox.checked);
+  document.body.classList.remove("keep-gap");
+  // Turning it on over a results list moves the bar down now: keep its room at the top
+  // too, as when typing ends (measured while the bar is still at the top).
+  if (settings.bottomBar && document.activeElement !== input) keepGap();
   applyBottomBar();
-  syncQuick();
 });
 
 $("#settings-btn").addEventListener("click", () => {

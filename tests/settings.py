@@ -118,13 +118,13 @@ def main():
         page.goto(base + "#")
         page.reload()
         page.wait_for_selector("#settings-btn")
-        assert 40 < page.locator("header").bounding_box()["y"] < 60  # default: top
+        assert page.locator("header").bounding_box()["y"] == 0  # default: top
         page.fill("#q", "먹")
         page.wait_for_selector("#results ul.results li a")
         y0 = page.locator("#results ul.results li").first.bounding_box()["y"]
         page.keyboard.press("Enter")
         page.wait_for_timeout(200)
-        assert 40 < page.locator("header").bounding_box()["y"] < 60
+        assert page.locator("header").bounding_box()["y"] == 0
         assert page.locator("#results ul.results li").first.bounding_box()["y"] == y0
         page.click("#settings-btn")
         assert not page.is_checked("#set-bottom-bar")
@@ -134,7 +134,7 @@ def main():
         assert abs(box["y"] + box["height"] - 844) < 2, box  # now at the bottom
         page.focus("#q")
         page.wait_for_timeout(100)
-        assert page.locator("header").bounding_box()["y"] < 60  # top while typing
+        assert page.locator("header").bounding_box()["y"] < 5  # top while typing
         # while typing: Clear, Spellcheck and Define float at the bottom (just above the keyboard)
         quick = page.locator("#quick-bar")
         assert quick.is_visible()
@@ -149,7 +149,7 @@ def main():
         qb = quick.bounding_box()
         assert quick.is_visible() and qb["y"] + qb["height"] < box["y"], (qb, box)
         gear = page.locator("#settings-btn").bounding_box()
-        assert gear["y"] < 46, gear  # settings live in the top strip
+        assert gear["x"] + gear["width"] < qb["x"], (gear, qb)
         page.screenshot(path="/tmp/korean-dict-quick-bar.png")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
         quick.locator(".q-ai >> nth=1").click()
@@ -169,10 +169,10 @@ def main():
         page.wait_for_timeout(100)
         page.keyboard.press("Enter")
         page.wait_for_timeout(100)
-        assert page.locator("header").bounding_box()["y"] < 60, "moved before the keyboard closed"
+        assert page.locator("header").bounding_box()["y"] < 5, "moved before the keyboard closed"
         page.set_viewport_size({"width": 390, "height": 700})  # closing animation, part way
         page.wait_for_timeout(50)
-        assert page.locator("header").bounding_box()["y"] < 60, "moved mid-animation"
+        assert page.locator("header").bounding_box()["y"] < 5, "moved mid-animation"
         page.set_viewport_size({"width": 390, "height": 844})  # closed
         page.wait_for_timeout(50)
         box = page.locator("header").bounding_box()
@@ -192,7 +192,7 @@ def main():
         page.click("#results ul.results li a >> nth=0")
         page.wait_for_selector("#entry h1")
         assert not page.evaluate("document.body.classList.contains('keep-gap')")  # entry page: no gap
-        assert quick.locator("button:visible").all_text_contents() == ["✦ Ask AI"]  # entry page: just Ask AI (opens the chat)
+        assert quick.is_hidden()  # and no quick buttons
         assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-settings')).bottomBar") is True
         print("5/5 bar top by default; bottom-bar setting: quick buttons above the keyboard / the bar, bar drop timing")
 

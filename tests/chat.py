@@ -89,9 +89,8 @@ def main():
         dict_bar = page.locator("header").bounding_box()
         gear = page.locator("#settings-btn").bounding_box()
         star = page.locator("#chat-btn").bounding_box()
-        assert gear["y"] + gear["height"] <= 46 and star["y"] + star["height"] <= 46 and gear["x"] < star["x"], (gear, star)  # both live in the top strip
-        assert dict_bar["y"] + dict_bar["height"] > 800  # the bar holds only the search box, at the bottom
-        assert "Search" == page.get_attribute("#q", "placeholder")
+        assert gear["x"] <= 20 and gear["y"] + gear["height"] < dict_bar["y"] and dict_bar["y"] - (gear["y"] + gear["height"]) < 20, (gear, dict_bar)  # gear floats above the bar, bottom left
+        assert star["x"] > 330 and "Search" == page.get_attribute("#q", "placeholder")
         page.click("#chat-btn")
         box = page.locator("#chat").bounding_box()
         assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
@@ -120,6 +119,7 @@ def main():
         assert bar["y"] + bar["height"] == 844, bar  # bar back at the bottom
         assert abs(bar["height"] - dict_bar["height"]) < 0.5, (bar["height"], dict_bar["height"])  # same size as the search bar
         back = page.locator(".chat-bar .cb-back").bounding_box()
+        assert abs(back["x"] - star["x"]) < 2 and abs(back["y"] - star["y"]) < 2, (back, star)  # book where ✦ was
         assert page.get_attribute(".chat-bar .cb-back", "aria-label") == "Back to the dictionary"
         # floating column above the book: gear, then history, then new chat
         g = page.locator(".chat-bar .fab").nth(0).bounding_box()

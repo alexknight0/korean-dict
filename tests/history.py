@@ -46,10 +46,11 @@ def main():
         page.goto(base)
         page.wait_for_selector("#results ul.results li")
         assert page.locator("#results ul.results li").count() == 50
-        chip = page.locator("#top-strip .hist-chip")
+        assert page.evaluate("document.body.classList.contains('keep-gap')")
+        chip = page.locator("#gap-bar .hist-chip")
         assert chip.is_visible(), "Full history button missing in the strip"
         top = page.locator("#results h2").bounding_box()["y"]
-        assert top > 40, top  # list starts below the top strip
+        assert top > 40, top  # list starts below the strip
         page.screenshot(path="/tmp/korean-dict-history-home.png")
         print("1/4 fresh open: strip with Full history button")
 
@@ -66,7 +67,7 @@ def main():
         assert len(json.loads(page.evaluate("localStorage.recent"))) == 119
         page.screenshot(path="/tmp/korean-dict-history.png")
         # The strip's button now goes back; the box searches the history.
-        assert page.locator("#top-strip .hist-chip").inner_text() == "Back to search"
+        assert page.locator("#gap-bar .hist-chip").inner_text() == "Back to search"
         assert page.get_attribute("#q", "placeholder") == "Search history"
         page.fill("#q", "단어11")
         page.wait_for_function("document.querySelectorAll('#results ul.results li').length === 11")  # 단어11, 단어110..단어119
@@ -76,7 +77,7 @@ def main():
         page.wait_for_selector("#results .hint")
         page.keyboard.press("Enter")  # blur: the bar drops, the strip shows
         page.wait_for_timeout(400)
-        page.click("#top-strip .hist-chip")
+        page.click("#gap-bar .hist-chip")
         page.wait_for_function("location.hash === '' || location.hash === '#'")
         assert page.get_attribute("#q", "placeholder") != "Search history"
         assert page.input_value("#q") == ""
@@ -99,7 +100,7 @@ def main():
         page.goto(base + "#")
         page.reload()
         page.wait_for_selector("#results ul.results li")
-        assert page.locator("#top-strip .hist-chip").is_visible()
+        assert page.locator("#gap-bar .hist-chip").is_visible()
 
         # 3c. No results: spellings with a similar letter are tried (ㅅ/ㅆ, 받침).
         page.goto(base + "#q=먹엇다")

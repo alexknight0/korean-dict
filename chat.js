@@ -180,8 +180,7 @@ const chatUI = (() => {
   // Phones: the box where the search box is. Tapping it moves the bar to the top and opens the
   // message box (see startTyping); once the keyboard closes it shows what you typed.
   const ask = el("input", { type: "text", class: "chat-ask", placeholder: "Ask Gemini", readonly: "", autocomplete: "off", "aria-label": "Ask Gemini" });
-  const homeLink = el("a", { class: "home-link", href: "../home/", "aria-label": "Home page (all sites)", title: "Home page (all sites)" });
-  homeLink.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5.5h3V20h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const homeLink = $(".home-link").cloneNode(true);
   const gearBtn = $("#settings-btn").cloneNode(true);
   gearBtn.removeAttribute("id");
   gearBtn.classList.add("fab");
@@ -216,7 +215,7 @@ const chatUI = (() => {
   sendBtn.addEventListener("pointerdown", (e) => e.preventDefault());
   const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, form, bar);
   document.body.append(panel);
-  // The ✦ button in the top strip opens the chat (and the chat bar's book button, in the same place, returns).
+  // The ✦ button in the search bar opens the chat (and the chat bar's book button, in the same place, returns).
   const chatBtn = $("#chat-btn");
   chatBtn.addEventListener("pointerdown", () => loadAI().catch(() => {}));
   chatBtn.addEventListener("click", () => open());
