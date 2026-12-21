@@ -362,33 +362,27 @@ def main():
         assert api.puts[0][1]["status"] == "learning" and api.puts[0][1]["source"] == "korean-dict", api.puts
         assert page.get_attribute(".learn-btn", "aria-pressed") == "true"
         assert page.get_attribute(LEARN, "aria-pressed") == "true"
-        # Prominent at 390 px: full width of the box, nothing overflows sideways.
+        # At 390 px: tappable, nothing overflows sideways.
         page.screenshot(path="/tmp/korean-dict-vocab-entry-learn.png")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         box = page.locator(".learn-btn").bounding_box()
-        assert box["height"] >= 36 and box["width"] > 200, box
+        assert box["height"] >= 32 and box["width"] > 100, box
         # Hover title says it was me.
         page.goto(base + "#q=먹다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
         assert page.locator("#results .vs[data-s=learning]").first.get_attribute("title") == "Learning (you marked it)"
         print("7/17 Mark as learning on the entry page")
 
-        # 8. "+ Learning" on result rows: PUTs, does not navigate, disappears once learning.
+        # 8. No "+ Learning" on result rows; the entry's learn button sits to the right of the word.
         page.goto(base + "#q=사랑")
         page.wait_for_selector("#results li .hw")
-        page.wait_for_selector("#results .learn-row")
-        row = page.locator("#results li", has=page.locator(".learn-row[data-display=사랑]")).first
-        assert row.locator("a .learn-row").count() == 0  # a sibling of the link, not inside it
-        hash_before = page.evaluate("location.hash")
-        page.screenshot(path="/tmp/korean-dict-vocab-row.png")
-        row.locator(".learn-row").click()
-        page.wait_for_function("document.querySelector('.learn-row[data-display=사랑]').hidden")
-        assert page.evaluate("location.hash") == hash_before
-        assert api.puts[-1][0] == "사랑" and api.puts[-1][1]["status"] == "learning" and api.puts[-1][1]["source"] == "korean-dict", api.puts
-        assert page.locator(".learn-row[data-display=먹다]").count() in (0, 1)
-        if page.locator(".learn-row[data-display=먹다]").count():
-            assert page.locator(".learn-row[data-display=먹다]").is_hidden()  # already learning
-        print("8/17 + Learning on result rows")
+        assert page.locator(".learn-row").count() == 0
+        assert page.locator("#results .vs").count() > 0 and page.locator("#results .vs:empty").count() == 0  # unmarked reads as Unknown
+        page.goto(base + "#w=" + "사랑")
+        page.wait_for_selector(".entry-head .learn-btn")
+        h = page.locator(".entry-head h1").bounding_box(); l = page.locator(".entry-head .learn-btn").bounding_box()
+        assert l["x"] > h["x"] + h["width"] - 1 and abs((l["y"] + l["height"] / 2) - (h["y"] + h["height"] / 2)) < h["height"], (h, l)
+        print("8/17 no row buttons, learn button beside the word")
         ctx.close()
 
         # 9. /effective 404: quietly falls back to /words?since=, markers still shown, then incremental.
@@ -487,11 +481,11 @@ def main():
         page.wait_for_function("document.querySelector('.learn-btn').textContent === 'Marked as learning'")
         page.wait_for_timeout(200)
         assert len(api.posts) == n, api.posts
-        # The result-row "+ Learning" does the same for a probably-known word.
-        page.goto(base + "#q=바다")
-        page.wait_for_selector("#results .learn-row[data-display=바다]")
-        page.locator("#results .learn-row[data-display=바다]").click()
-        page.wait_for_function("document.querySelector('.learn-row[data-display=바다]').hidden")
+        # A second probably-known word marked from its entry page does the same.
+        page.goto(base + "#w=바다")
+        page.wait_for_selector(".learn-btn")
+        page.locator(".learn-btn").click()
+        page.wait_for_function("document.querySelector('.learn-btn').textContent === 'Marked as learning'")
         for _ in range(30):
             if len(api.posts) > n:
                 break

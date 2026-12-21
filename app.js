@@ -184,7 +184,6 @@ function resultItem(key, display, gloss, level, note, onRemove) {
       note ? el("span", { class: "note" }, note) : null,
       el("span", { class: "gloss" }, gloss)
     ),
-    learnRowButton(key, display),
     onRemove ? el("button", { class: "remove-btn", type: "button", "aria-label": "Remove " + display + " from recent", title: "Remove", onclick: () => onRemove() }, "×") : null
   );
 }
@@ -201,35 +200,13 @@ function vocabMarker(key) {
   return s;
 }
 
-/** Small "+ Learning" button after a result row's link (null when signed out). */
-function learnRowButton(key, display) {
-  if (!Vocab.active) return null;
-  const b = el("button", {
-    class: "learn-row",
-    type: "button",
-    "data-vkey": key,
-    "data-display": display,
-    title: "Mark as learning",
-    "aria-label": "Mark " + display + " as learning",
-    onclick: (e) => {
-      e.preventDefault();
-      Vocab.set(display, "learning").catch(() => {});
-    },
-  }, "+ Learning");
-  paintLearnRow(b);
-  return b;
-}
-
-function paintLearnRow(b) {
-  b.hidden = Vocab.status(b.dataset.vkey) === "learning";
-}
-
 function paintMarker(node) {
   const key = node.dataset.vkey;
-  const st = Vocab.status(key);
-  if (st) node.dataset.s = st; else delete node.dataset.s;
-  node.title = st ? VOCAB_LABEL[st] + (Vocab.mine(key) ? " (you marked it)" : Vocab.inferred(key) ? " (guessed from the base list)" : "") : "";
-  node.textContent = st ? VOCAB_LABEL[st] : "";
+  if (!Vocab.active) { delete node.dataset.s; node.title = ""; node.textContent = ""; return; } // signed out: nothing
+  const st = Vocab.status(key) || "unknown"; // unmarked words read as unknown
+  node.dataset.s = st;
+  node.title = VOCAB_LABEL[st] + (Vocab.mine(key) ? " (you marked it)" : Vocab.inferred(key) ? " (guessed from the base list)" : "");
+  node.textContent = VOCAB_LABEL[st];
 }
 
 /** Known / Learning / Unknown buttons for the entry page (null when signed out). */
@@ -247,13 +224,13 @@ function vocabBox(key, display) {
   };
   const learn = el("button", { type: "button", class: "learn-btn", "data-set": "learning", onclick: () => save("learning") }, "Mark as learning");
   const buttons = Vocab.STATUSES.map((s) => el("button", { type: "button", "data-set": s, onclick: () => save(s) }, VOCAB_LABEL[s]));
-  setChildren(box, learn, el("span", { class: "vocab-label" }, "Your status"), ...buttons, el("span", { class: "vocab-reason" }), msg);
+  setChildren(box, learn, el("span", { class: "vocab-break" }), el("span", { class: "vocab-label" }, "Your status"), ...buttons, el("span", { class: "vocab-reason" }), msg);
   paintBox(box);
   return box;
 }
 
 function paintBox(box) {
-  const st = Vocab.status(box.dataset.vkey);
+  const st = Vocab.status(box.dataset.vkey) || "unknown"; // unmarked words read as unknown
   for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
   const learn = box.querySelector(".learn-btn");
   if (learn) learn.textContent = st === "learning" ? "Marked as learning" : "Mark as learning";
@@ -261,7 +238,7 @@ function paintBox(box) {
   box.title = st === "known" && Vocab.inferred(box.dataset.vkey) ? "Known (guessed from the base list)" : st === "ignored" ? "Marked ignored" : "";
   const note = box.querySelector(".vocab-reason");
   if (!note) return;
-  if (!st) { note.textContent = ""; return; }
+  if (!Vocab.status(box.dataset.vkey)) { note.textContent = ""; return; } // unmarked: nothing to explain
   const key = box.dataset.vkey;
   Vocab.reason(box.dataset.display).then((r) => {
     // Still the same word and status when the answer arrives?
@@ -276,16 +253,8 @@ function paintBox(box) {
 function paintVocab() {
   for (const n of document.querySelectorAll(".vs[data-vkey]")) paintMarker(n);
   for (const b of document.querySelectorAll(".vocab-box")) paintBox(b);
-  for (const b of document.querySelectorAll(".learn-row")) paintLearnRow(b);
   // Signed out in the meantime: drop the buttons.
-  if (!Vocab.active) for (const b of document.querySelectorAll(".vocab-box, .learn-row")) b.remove();
-  else {
-    // Signed in after the rows were drawn: add the row buttons.
-    for (const a of document.querySelectorAll("ul.results li > a")) {
-      const m = a.querySelector(".vs[data-vkey]");
-      if (m && !a.parentNode.querySelector(".learn-row")) a.after(learnRowButton(m.dataset.vkey, a.querySelector(".hw").textContent));
-    }
-  }
+  if (!Vocab.active) for (const b of document.querySelectorAll(".vocab-box")) b.remove();
   if (!Vocab.active) return;
   if (!entryEl.hidden && !entryEl.querySelector(".vocab-box")) {
     const h1 = entryEl.querySelector("h1[data-vkey]");
@@ -959,7 +928,7 @@ async function showEntry(key) {
     const display = kr.length ? kr[0].w : od[0].w || key;
     document.title = display + " - 사전";
     if (document.activeElement !== input) input.value = display;
-    const naver = el("p", { class: "ext" }, "Naver: ", extLink(NAVER.en(display), "English"), " · ", extLink(NAVER.ko(display), "국어사전"));
+    const naver = el("p", { class: "ext" }, "Naver ↗ ", extLink(NAVER.en(display), "English"), " · ", extLink(NAVER.ko(display), "국어사전"));
     if (!kr.length && !odShown) {
       // Reached by a link or a recent lookup while 우리말샘 is hidden.
       setChildren(entryEl,
@@ -976,8 +945,7 @@ async function showEntry(key) {
       return;
     }
     setChildren(entryEl,
-      el("h1", { "data-vkey": key, "data-display": display }, display),
-      vocabBox(key, display),
+      el("div", { class: "entry-head" }, el("h1", { "data-vkey": key, "data-display": display }, display), vocabBox(key, display)),
       naver,
       // 기초사전 is written for learners (English equivalents); 우리말샘 for native speakers.
       ...(() => {
@@ -1027,7 +995,7 @@ async function showHanja(ch, typed = false) {
         el("h1", { class: "hz" }, ch),
         el("div", null, readings ? el("p", { class: "rd" }, readings.split(" ").join(" · ")) : null, def ? el("p", { lang: "en" }, def) : null)
       ),
-      el("p", { class: "ext" }, "Naver: ", extLink(NAVER.hanja(ch), "한자사전")),
+      el("p", { class: "ext" }, "Naver ↗ ", extLink(NAVER.hanja(ch), "한자사전")),
       el(
         "h2",
         null,

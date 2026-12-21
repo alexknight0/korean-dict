@@ -707,11 +707,13 @@ ul.hanja-chars a.hz {
 /* links out to Naver under the title */
 p.ext {
   margin: 0 0 4px;
-  font-size: 0.85rem;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 p.ext a {
-  color: var(--accent);
+  color: var(--muted);
+  text-decoration: underline dotted 1px;
+  text-underline-offset: 3px;
 }
 
 /* "Root of": a root page (기특) shows the full word it belongs to (기특하다) */
@@ -1426,10 +1428,10 @@ ul.results li.removable > a {
   display: none;
 }
 .vocab-box button.learn-btn {
-  flex: 1 1 100%;
-  font-size: 1rem;
+  flex: none;
+  font-size: 0.85rem;
   font-weight: 600;
-  padding: 10px 16px;
+  padding: 6px 12px;
   border-radius: 10px;
   border-color: var(--l2);
   background: var(--l2);
@@ -1439,35 +1441,21 @@ ul.results li.removable > a {
   border-color: var(--l2);
   color: #1b1b1b;
 }
-@media (min-width: 641px) {
-  .vocab-box button.learn-btn {
-    flex: none;
-  }
-}
-
-/* "+ Learning" after a result row (signed in only): the row's link keeps the width */
-ul.results li:has(> .learn-row) {
+/* the word and its learning button share a line; the other status buttons wrap below */
+.entry-head {
   display: flex;
-  align-items: stretch;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 12px 0 4px;
 }
-ul.results li:has(> .learn-row) > a {
-  flex: 1;
-  min-width: 0;
+.entry-head h1 {
+  margin: 0;
 }
-.learn-row {
-  flex: none;
-  align-self: center;
-  margin: 0 6px 0 0;
-  font: inherit;
-  font-size: 0.75rem;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--l2);
-  background: none;
-  color: var(--l2);
-  cursor: pointer;
-  white-space: nowrap;
+.entry-head .vocab-box {
+  display: contents;
 }
-.learn-row[hidden] {
-  display: none;
+.vocab-break {
+  flex-basis: 100%;
+  height: 0;
 }
