@@ -11,7 +11,9 @@ const entryEl = $("#entry");
 const statusEl = $("#status");
 
 const RESULT_LIMIT = 40;
-const RECENT_LIMIT = 50;
+const RECENT_LIMIT = 5000; // everything kept: "Recent" shows the newest RECENT_SHOWN, #history all
+const RECENT_SHOWN = 50;
+const HISTORY_PAGE = 100; // rows per "Show more" on the full history page
 const WORD_TYPE = { 고: "native", 한: "Sino-Korean", 외: "loanword", 혼: "hybrid" };
 const LEVEL = { 초: "Beginner", 중: "Intermediate", 고: "Advanced" };
 const OPENDICT_SENSE = "https://opendict.korean.go.kr/dictionary/view?sense_no=";
@@ -271,7 +273,8 @@ function showList(...nodes) {
   // The Ask AI shortcuts at the top only make sense when the list has an Ask AI section.
   const ai = resultsEl.querySelector(".ai-options");
   $("#gap-bar").classList.toggle("has-ai", !!ai);
-  if (ai) for (const chip of document.querySelectorAll(".ai-chip")) setChildren(chip, ...aiLabel(chip.dataset.mode, ai.dataset.query));
+  $("#gap-bar").classList.remove("has-history");
+  if (ai) for (const chip of document.querySelectorAll(".ai-chip[data-mode]")) setChildren(chip, ...aiLabel(chip.dataset.mode, ai.dataset.query));
 }
 
 function showHome() {
@@ -280,20 +283,67 @@ function showHome() {
   setStatus("");
   const list = recent();
   if (list.length) {
+    const row = ([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k));
     showList(
-      el("h2", null, "Recent", el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear")),
-      el("ul", { class: "results" }, list.map(([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k))))
+      el("h2", null, "Recent", el("span", { class: "h2-actions" },
+        list.length > RECENT_SHOWN ? el("a", { class: "link", href: "#history" }, "Full history") : null,
+        el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear"))),
+      el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
+    // The strip the bottom bar leaves at the top holds a Full history button.
+    $("#gap-bar").classList.add("has-history");
+    $("#gap-bar").classList.toggle("no-history", list.length <= RECENT_SHOWN);
+    if (document.activeElement !== input) keepGap();
   } else {
     // Nothing to show: dim the page so attention goes to the search bar.
     showList(el("p", { class: "hint empty-recent" }, "Recent searches will display here"));
     document.body.classList.add("idle");
+    document.body.classList.remove("keep-gap");
   }
 }
 
-function removeRecent(key) {
+/** Every lookup, newest first, in pages of HISTORY_PAGE (#history). */
+function showHistory() {
+  entryEl.hidden = true;
+  resultsEl.hidden = false;
+  setStatus("");
+  document.title = "History - 사전";
+  const list = recent();
+  if (!list.length) {
+    showList(el("p", { class: "hint" }, "No history yet. ", el("a", { href: "#" }, "Back to recent")));
+    return;
+  }
+  const ul = el("ul", { class: "results" });
+  const more = el("button", { class: "show-more", type: "button" });
+  let shown = 0;
+  const addMore = () => {
+    const next = list.slice(shown, shown + HISTORY_PAGE);
+    shown += next.length;
+    appendParts(ul, ...next.map(([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k, true))));
+    more.hidden = shown >= list.length;
+    more.textContent = `Show ${Math.min(HISTORY_PAGE, list.length - shown)} more (${list.length - shown} left)`;
+  };
+  more.addEventListener("click", addMore);
+  addMore();
+  showList(
+    el("h2", null, `History · ${list.length}`, el("span", { class: "h2-actions" },
+      el("a", { class: "link", href: "#" }, "Recent"),
+      el("button", { class: "link", type: "button", onclick: () => { localStorage.removeItem("recent"); history.replaceState(null, "", "#"); routeOnce(); } }, "Clear all"))),
+    ul,
+    more
+  );
+}
+
+function removeRecent(key, inHistory = false) {
   localStorage.setItem("recent", JSON.stringify(recent().filter((r) => r[0] !== key)));
-  showHome();
+  if (inHistory) {
+    // Keep the page and how far it was opened: just drop the row.
+    for (const li of resultsEl.querySelectorAll("ul.results li")) {
+      if (li.querySelector("a")?.getAttribute("href") === wordHref(key)) li.remove();
+    }
+    const h = resultsEl.querySelector("h2");
+    if (h?.firstChild) h.firstChild.textContent = `History · ${recent().length}`;
+  } else showHome();
 }
 
 function clearRecent() {
@@ -1038,8 +1088,11 @@ function route() {
   // Results pages always keep the top bar's room while the bar is at the bottom (also when
   // opened directly, e.g. after a reload or Update, so tapping the box moves nothing);
   // other pages start at the top anyway.
-  if (!params.has("q")) document.body.classList.remove("keep-gap");
-  if (params.has("h")) {
+  if (hash === "history" || params.has("w") || params.has("h")) document.body.classList.remove("keep-gap");
+  if (hash === "history") {
+    input.value = "";
+    showHistory();
+  } else if (params.has("h")) {
     const ch = Array.from(params.get("h"))[0];
     if (ch) showHanja(ch);
     else showHome();
@@ -1186,6 +1239,23 @@ function updateBar() {
 input.addEventListener("focus", updateBar);
 input.addEventListener("blur", () => setTimeout(updateBar, 0));
 
+// "Clear" button just above the on-screen keyboard (phones) while typing: fixed to the
+// bottom of the layout viewport, which the keyboard shrinks (interactive-widget=
+// resizes-content). Pressing it keeps focus so the keyboard stays open.
+const clearBtn = $("#clear-input");
+const syncClear = () => { clearBtn.hidden = !(document.activeElement === input && input.value); };
+input.addEventListener("focus", syncClear);
+input.addEventListener("input", syncClear);
+input.addEventListener("blur", () => setTimeout(syncClear, 0));
+clearBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+clearBtn.addEventListener("mousedown", (e) => e.preventDefault());
+clearBtn.addEventListener("click", () => {
+  input.value = "";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.focus();
+  syncClear();
+});
+
 // Dismissing the keyboard (Android back/down button, iOS swipe) leaves the box focused,
 // so when the viewport grows back, blur the box so the bar returns to the bottom (only
 // with the bottom bar; at the top nothing moves).
@@ -1226,7 +1296,7 @@ window.addEventListener("popstate", routeOnce);
 // Ask AI shortcuts in the gap the bottom bar leaves at the top of a results list
 // (#gap-bar, shown by CSS with body.keep-gap): run that option of the list's Ask AI
 // section and scroll down to it.
-for (const chip of document.querySelectorAll(".ai-chip")) {
+for (const chip of document.querySelectorAll(".ai-chip[data-mode]")) {
   const mode = chip.dataset.mode;
   chip.addEventListener("pointerdown", () => loadAI().catch(() => {}));
   chip.addEventListener("click", () => resultsEl.querySelector(`.ai-${mode} .ask-ai`)?.click());

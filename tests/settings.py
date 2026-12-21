@@ -146,7 +146,7 @@ def main():
         y2 = page.locator("#results ul.results li").first.bounding_box()["y"]
         assert abs(y2 - y1) < 1, (y1, y2)  # the list didn't move
         # the gap holds the two Ask AI shortcuts side by side
-        chips = page.locator("#gap-bar .ai-chip")
+        chips = page.locator("#gap-bar .ai-chip[data-mode]")
         assert chips.all_text_contents() == ["✦ Spellcheck 먹", "✦ Define 먹"], chips.all_text_contents()
         b1, b2 = chips.nth(0).bounding_box(), chips.nth(1).bounding_box()
         assert abs(b1["y"] - b2["y"]) < 1 and b1["x"] + b1["width"] <= b2["x"], (b1, b2)

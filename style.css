@@ -116,7 +116,17 @@ header {
   text-overflow: ellipsis;
   cursor: pointer;
 }
-#gap-bar:not(.has-ai) .ai-chip {
+#gap-bar .hist-chip {
+  display: none;
+  text-decoration: none;
+}
+#gap-bar.has-history:not(.no-history) .hist-chip {
+  display: flex;
+}
+#gap-bar.has-history .ai-chip[data-mode] {
+  display: none;
+}
+#gap-bar:not(.has-ai) .ai-chip[data-mode] {
   visibility: hidden; /* keep the room, no shortcuts (e.g. over the recent list) */
 }
 /* "✦ Spellcheck " / "✦ Define " keep their edge spaces and size; a long query is cut (…). */
@@ -1458,4 +1468,46 @@ ul.results li.removable > a {
 .vocab-break {
   flex-basis: 100%;
   height: 0;
+}
+
+/* "Recent" / "History" heading actions */
+.h2-actions {
+  display: inline-flex;
+  gap: 16px;
+}
+h2 a.link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* Clear button above the keyboard while typing (phones) */
+#clear-input {
+  position: fixed;
+  right: 12px;
+  bottom: 10px;
+  z-index: 4;
+  padding: 9px 16px;
+  border: 1px solid var(--accent-bg);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+#clear-input[hidden] {
+  display: none;
+}
+@media (min-width: 641px) {
+  #clear-input {
+    display: none;
+  }
+}
+/* the strip's button already links to the history; don't repeat it in the heading */
+@media (max-width: 640px) {
+  body.bottom-bar.keep-gap:not(.searching) #gap-bar.has-history ~ #results h2 a.link[href="#history"] {
+    display: none;
+  }
 }
