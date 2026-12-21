@@ -146,6 +146,9 @@ def main():
         page.click("#quick-bar [data-mode=ask]")  # before the search for the text has caught up
         page.wait_for_selector("#chat", state="visible")
         assert page.input_value(".chat-input") == "is there a way to fix this", page.input_value(".chat-input")
+        assert ":" not in page.inner_text(".chat-title")  # not "Search: is there a way…"
+        page.click(".chat-send")
+        page.wait_for_function("document.activeElement !== document.querySelector('.chat-input')")  # keyboard closed on send
         print("4/4 Ask AI: text in the box, context as the first message, whole typed text")
         browser.close()
     errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings

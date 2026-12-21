@@ -134,7 +134,7 @@ const chatUI = (() => {
     }
     if (params.has("q")) {
       const q = params.get("q");
-      return { hash, label: "Search: " + q, text: `Search results for "${q}":\n` + textOf(resultsEl) };
+      return { hash, label: "Search", text: `Search results for "${q}":\n` + textOf(resultsEl) };
     }
     return { hash: "", label: "Dictionary", text: "" };
   }
@@ -456,6 +456,7 @@ const chatUI = (() => {
     current.messages.push({ role: "user", text, ...(label ? { label } : {}) });
     field.value = "";
     grow();
+    field.blur(); // close the keyboard once a message is sent
     persist();
     if (current.messages.length === 1) {
       log.classList.remove("empty");
