@@ -1400,7 +1400,7 @@ h2 a.link {
   align-items: center;
   justify-content: center;
   width: 46px;
-  padding: 9px 0;
+  padding: 0;
 }
 #quick-bar .q-ask svg {
   width: 20px;
@@ -1419,7 +1419,9 @@ h2 a.link {
   box-shadow: 0 0 0 1px var(--accent), 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 #quick-bar button {
-  padding: 9px 14px;
+  box-sizing: border-box;
+  height: 42px; /* same for every button, with or without text in the box */
+  padding: 0 14px;
   border: 1px solid var(--accent-bg);
   border-radius: 8px;
   background: var(--accent-bg);

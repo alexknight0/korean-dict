@@ -99,6 +99,8 @@ def main():
         assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
         quick = page.locator("#quick-bar button:visible")
         assert [t.replace("\xa0", " ").strip() for t in quick.all_text_contents()] == ["✦ Spellcheck 먹엇다", "Clear", ""], quick.all_text_contents()
+        ask = page.locator(".q-ask").bounding_box()
+        assert (ask["width"], ask["height"]) == (46, 42) and page.locator("#clear-input").bounding_box()["height"] == 42, ask  # same size with or without text
         page.wait_for_load_state("networkidle")
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         print("1/4 no Ask AI section; quick buttons; SDK not loaded until pressed")
