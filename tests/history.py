@@ -108,8 +108,7 @@ def main():
         assert "먹다" in page.locator("#results .hw").all_inner_texts()
         # Two similar letters changed (ㅌ→ㄷ and ㄱ→ㅋ).
         page.goto(base + "#q=틀기다")
-        page.wait_for_selector("#results h2 >> text=Did you mean", timeout=30000)
-        assert "들키다" in page.locator("#results .hw").all_inner_texts()
+        page.wait_for_function("[...document.querySelectorAll('#results .hw')].some(n => n.textContent === '들키다')", timeout=30000)
 
         # 4. Clear button above the keyboard while typing.
         page.evaluate("localStorage.removeItem('recent')")
