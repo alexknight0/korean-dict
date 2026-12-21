@@ -13,6 +13,7 @@ const statusEl = $("#status");
 const RESULT_LIMIT = 40;
 const RECENT_LIMIT = 5000; // everything kept: "Recent" shows the newest RECENT_SHOWN, #history all
 const RECENT_SHOWN = 50;
+const SEARCH_PLACEHOLDER = $("#q").placeholder;
 const HISTORY_PAGE = 100; // rows per "Show more" on the full history page
 const WORD_TYPE = { 고: "native", 한: "Sino-Korean", 외: "loanword", 혼: "hybrid" };
 const LEVEL = { 초: "Beginner", 중: "Intermediate", 고: "Advanced" };
@@ -276,7 +277,7 @@ function showHome() {
       el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
     // The strip the bottom bar leaves at the top holds a Full history button.
-    $("#gap-bar").classList.add("has-history");
+    setHistoryChip();
     if (document.activeElement !== input) keepGap();
   } else {
     // Nothing to show: dim the page so attention goes to the search bar.
@@ -286,15 +287,22 @@ function showHome() {
   }
 }
 
-/** Every lookup, newest first, in pages of HISTORY_PAGE (#history). */
-function showHistory() {
+/** Every lookup, newest first, in pages of HISTORY_PAGE (#history). The search box becomes
+    "Search history": what is typed filters the list (headword, key or gloss). */
+function showHistory(filter = "") {
   entryEl.hidden = true;
   resultsEl.hidden = false;
   setStatus("");
   document.title = "History - 사전";
-  const list = recent();
+  document.body.classList.add("history-mode");
+  input.placeholder = "Search history";
+  const all = recent();
+  const q = filter.trim().toLowerCase();
+  const list = q ? all.filter(([k, d, g]) => [k, d, g].some((t) => (t || "").toLowerCase().includes(q))) : all;
+  setHistoryChip();
   if (!list.length) {
-    showList(el("p", { class: "hint" }, "No history yet. ", el("a", { href: "#" }, "Back to recent")));
+    showList(el("p", { class: "hint" }, all.length ? `Nothing in your history matches ‘${filter.trim()}’.` : "No history yet. ", all.length ? null : el("a", { href: "#" }, "Back to search")));
+    setHistoryChip();
     return;
   }
   const ul = el("ul", { class: "results" });
@@ -310,17 +318,37 @@ function showHistory() {
   more.addEventListener("click", addMore);
   addMore();
   showList(
-    el("h2", null, `History · ${list.length}`, el("span", { class: "h2-actions" },
-      el("a", { class: "link", href: "#" }, "Recent"),
+    el("h2", null, q ? `History · ${list.length} of ${all.length}` : `History · ${all.length}`, el("span", { class: "h2-actions" },
+      el("a", { class: "link", href: "#" }, "Back to search"),
       el("button", { class: "link", type: "button", onclick: () => { localStorage.removeItem("recent"); history.replaceState(null, "", "#"); routeOnce(); } }, "Clear all"))),
     ul,
     more
   );
+  setHistoryChip();
+}
+
+/** The strip's button: "Full history" on the recent list, "Back to search" on the history page. */
+function setHistoryChip() {
+  const bar = $("#gap-bar");
+  const chip = bar.querySelector(".hist-chip");
+  const inHistory = document.body.classList.contains("history-mode");
+  chip.textContent = inHistory ? "Back to search" : "Full history";
+  chip.setAttribute("href", inHistory ? "#" : "#history");
+  bar.classList.add("has-history"); // showList clears it
+  if (document.activeElement !== input) keepGap();
+}
+
+/** Leaving the history page: normal search box again. */
+function leaveHistoryMode() {
+  if (!document.body.classList.contains("history-mode")) return;
+  document.body.classList.remove("history-mode");
+  input.placeholder = SEARCH_PLACEHOLDER;
 }
 
 function removeRecent(key, inHistory = false) {
   localStorage.setItem("recent", JSON.stringify(recent().filter((r) => r[0] !== key)));
-  if (inHistory) {
+  if (inHistory && input.value.trim()) showHistory(input.value);
+  else if (inHistory) {
     // Keep the page and how far it was opened: just drop the row.
     for (const li of resultsEl.querySelectorAll("ul.results li")) {
       if (li.querySelector("a")?.getAttribute("href") === wordHref(key)) li.remove();
@@ -1112,10 +1140,11 @@ function route() {
   // Results pages always keep the top bar's room while the bar is at the bottom (also when
   // opened directly, e.g. after a reload or Update, so tapping the box moves nothing);
   // other pages start at the top anyway.
-  if (hash === "history" || params.has("w") || params.has("h") || params.has("q")) document.body.classList.remove("keep-gap"); // only the recent list keeps the gap
+  if (hash !== "history") leaveHistoryMode();
+  if (params.has("w") || params.has("h") || params.has("q")) document.body.classList.remove("keep-gap"); // only the recent list keeps the gap
   if (hash === "history") {
-    input.value = "";
-    showHistory();
+    if (!document.body.classList.contains("history-mode")) input.value = "";
+    showHistory(input.value);
   } else if (params.has("h")) {
     const ch = Array.from(params.get("h"))[0];
     if (ch) showHanja(ch);
@@ -1140,6 +1169,7 @@ let debounce;
 /** Show results for the box's text (typing replaces the history entry; leaving a word pushes one). */
 function goSearch() {
   clearTimeout(debounce);
+  if (location.hash === "#history") return showHistory(input.value); // filters the history instead
   const q = input.value;
   const hash = q.trim() ? "#q=" + encodeURIComponent(q) : "#";
   if (/^#[wh]=/.test(location.hash) || !location.hash) history.pushState(null, "", hash);

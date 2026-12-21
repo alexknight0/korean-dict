@@ -1542,3 +1542,8 @@ h2 a.link {
   font-size: 0.85em;
   color: var(--fg);
 }
+
+/* the history page filters instead of searching: no AI buttons */
+body.history-mode .q-ai {
+  display: none;
+}

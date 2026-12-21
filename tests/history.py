@@ -66,6 +66,24 @@ def main():
         assert page.locator("#results ul.results li").count() == 119
         assert len(json.loads(page.evaluate("localStorage.recent"))) == 119
         page.screenshot(path="/tmp/korean-dict-history.png")
+        # The strip's button now goes back; the box searches the history.
+        assert page.locator("#gap-bar .hist-chip").inner_text() == "Back to search"
+        assert page.get_attribute("#q", "placeholder") == "Search history"
+        page.fill("#q", "단어11")
+        page.wait_for_function("document.querySelectorAll('#results ul.results li').length === 11")  # 단어11, 단어110..단어119
+        assert page.evaluate("location.hash") == "#history"
+        assert page.locator("#results .hw").all_inner_texts()[0] == "단어11"
+        page.fill("#q", "zzzz")
+        page.wait_for_selector("#results .hint")
+        page.keyboard.press("Enter")  # blur: the bar drops, the strip shows
+        page.wait_for_timeout(400)
+        page.click("#gap-bar .hist-chip")
+        page.wait_for_function("location.hash === '' || location.hash === '#'")
+        assert page.get_attribute("#q", "placeholder") != "Search history"
+        assert page.input_value("#q") == ""
+        page.go_back()
+        page.wait_for_function("location.hash === '#history'")
+        page.wait_for_selector("#results ul.results li")
         print("2/4 history page: paging, remove")
 
         # 3. Back to recent; Clear empties recent and the full history.
