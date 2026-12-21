@@ -255,7 +255,6 @@ const phone = window.matchMedia("(max-width: 640px)");
 
 function showList(...nodes) {
   document.body.classList.remove("idle");
-  $("#credit").hidden = true; // attribution only on entry pages
   setChildren(resultsEl, ...nodes);
   delete resultsEl.dataset.query; // search() sets it again for a list of search results
   syncQuick();
@@ -976,8 +975,6 @@ function readerGroup(cls, title, koTitle, sections, labelled) {
 
 async function showEntry(key) {
   document.body.classList.remove("idle");
-  $("#credit").hidden = false;
-  $("#credit").open = false;
   ++searchToken; // cancel any pending search render
   resultsEl.hidden = true;
   entryEl.hidden = false;
@@ -1044,8 +1041,6 @@ async function showEntry(key) {
 /** #h=<char>: the character's readings and meaning, then the words written with it. */
 async function showHanja(ch, typed = false) {
   document.body.classList.remove("idle");
-  $("#credit").hidden = false;
-  $("#credit").open = false;
   ++searchToken; // cancel any pending search render
   resultsEl.hidden = true;
   entryEl.hidden = false;

@@ -137,27 +137,6 @@ body.idle #q {
 body.entry-page #top-row #settings-btn {
   display: none;
 }
-#credit {
-  flex: none;
-  font-size: 0.75rem;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 4px 10px;
-}
-#credit[hidden] {
-  display: none;
-}
-#credit summary {
-  cursor: pointer;
-  width: max-content;
-}
-#credit p {
-  margin: 4px 0;
-}
-#top-row:has(> #credit:not([hidden])) {
-  flex-wrap: wrap;
-}
 #entry {
   padding-bottom: 32px;
 }

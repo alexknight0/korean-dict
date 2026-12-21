@@ -112,9 +112,14 @@ def main():
         head = page.locator(".chat-head .chat-bar").bounding_box()  # keyboard up: buttons in the top bar, right of the title
         title = page.locator(".chat-title").bounding_box()
         assert head["y"] < 60 and head["x"] >= title["x"] + 100 and page.locator(".chat-head .cb").count() == 3, (head, title)
-        type_in(page, "")
-        page.evaluate("document.querySelector('.chat-input').blur()")
+        # Android leaves the box focused when the keyboard is dismissed: shrink then restore the viewport.
+        page.set_viewport_size({"width": 390, "height": 500})  # keyboard opens
+        page.wait_for_timeout(150)
+        assert page.locator("#chat.kb").count() == 1
+        page.set_viewport_size({"width": 390, "height": 844})  # keyboard dismissed, no blur event
         page.wait_for_function("!document.querySelector('#chat.kb')")
+        assert page.evaluate("document.activeElement !== document.querySelector('.chat-input')")
+        page.evaluate("const f = document.querySelector('.chat-input'); f.value = ''; f.dispatchEvent(new Event('input'))")
         form = page.locator(".chat-form").bounding_box()
         bar = page.locator(".chat-bar").bounding_box()
         assert bar["y"] + bar["height"] == 844 and abs(bar["y"] - (form["y"] + form["height"])) < 1.5, (bar, form)  # buttons under the box

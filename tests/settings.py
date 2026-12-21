@@ -104,7 +104,7 @@ def main():
         page.wait_for_selector(".od-hidden button")
         page.click(".od-hidden button")
         page.wait_for_selector(".source.od")
-        assert page.locator("#settings-btn").is_hidden() and page.locator("#credit").is_visible()  # word page: attribution, no Settings
+        assert page.locator("#settings-btn").is_hidden()  # word page: no Settings
         page.evaluate("document.querySelector('#settings-btn').click()")
         assert page.is_checked("#set-korean-only")
         page.uncheck("#set-korean-only")

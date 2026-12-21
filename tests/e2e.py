@@ -52,7 +52,6 @@ def main():
         page.goto(base)
         page.wait_for_function("document.body.classList.contains('idle')")
         assert page.locator("#results").inner_text().strip() == "Recent searches will display here"
-        assert not page.locator("#credit").is_visible()  # attribution only on entry pages
         page.screenshot(path="/tmp/korean-dict-home.png")
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box  # phone: search bar at bottom
@@ -159,7 +158,7 @@ def main():
         assert page.locator(".source.od ul.ex b").count() > 0
         hl = page.locator("mark.hl").all_inner_texts()
         assert {"먹다", "먹고"} <= set(hl) and not {"먹이", "먹"} & set(hl), sorted(set(hl))[:20]  # the word in body text
-        assert page.locator("#credit").is_visible() and not page.locator("#credit p").is_visible()
+        assert page.locator("#credit").count() == 0  # data attribution removed for now (Alex will place it later)
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box  # entry page: bar back at the bottom
         print("6/7 entry ok:", page.locator(".source.kr .en").first.inner_text()[:60])

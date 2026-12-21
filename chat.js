@@ -190,6 +190,29 @@ const chatUI = (() => {
   };
   field.addEventListener("focus", placeBar);
   field.addEventListener("blur", () => setTimeout(placeBar, 0));
+  // Android keeps the message box focused when the keyboard is dismissed (back gesture), which would
+  // leave the buttons up in the top bar: when the viewport grows back, blur the box so they return.
+  let chatFull = 0; // viewport height without the keyboard
+  let chatKb = false;
+  field.addEventListener("focus", () => {
+    if (vv && !chatKb) chatFull = vv.height;
+  });
+  field.addEventListener("blur", () => (chatKb = false));
+  if (vv) {
+    vv.addEventListener("resize", () => {
+      if (document.activeElement !== field) {
+        chatFull = vv.height;
+        chatKb = false;
+        return;
+      }
+      if (vv.height > chatFull) chatFull = vv.height;
+      if (vv.height < chatFull - KEYBOARD_MIN) chatKb = true;
+      else if (chatKb && vv.height > chatFull - KEYBOARD_MIN / 2) {
+        chatKb = false;
+        field.blur();
+      }
+    });
+  }
 
   const finePointer = matchMedia("(pointer: fine)");
   field.addEventListener("keydown", (e) => {
