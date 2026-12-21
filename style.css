@@ -48,14 +48,47 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 
-header {
+/* The top strip is always there (settings, update light, chat, history button), even while
+   searching: the search bar sits under it at the top, or at the bottom with the phone setting
+   "Search bar at the bottom". */
+:root {
+  --strip-h: calc(46px + env(safe-area-inset-top));
+}
+#top-strip {
   position: sticky;
   top: 0;
+  z-index: 4; /* above the search bar (3) */
+  box-sizing: border-box;
+  height: var(--strip-h);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: env(safe-area-inset-top) 12px 0;
+  background: var(--bar);
+  border-bottom: 1px solid rgba(251, 250, 247, 0.12);
+}
+#top-strip .hist-chip {
+  margin-left: auto;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #fbfaf7;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+#top-strip .hist-chip[hidden] {
+  display: none;
+}
+header {
+  position: sticky;
+  top: var(--strip-h);
   z-index: 3; /* above the sticky group headings (1) and #credit (2) */
   /* the whole search bar is brand green so it stands out */
   background: var(--bar);
   border-bottom: 1px solid var(--bar);
-  padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+  padding: 4px 14px 10px;
 }
 /* Phones with the "Search bar at the bottom" setting (body.bottom-bar): the bar rests at
    the bottom (thumb reach) and jumps to the top while typing (body.searching), so the
@@ -75,64 +108,7 @@ header {
   body.bottom-bar:not(.searching) {
     padding-bottom: calc(64px + env(safe-area-inset-bottom));
   }
-  body.bottom-bar main {
-    padding-top: max(8px, env(safe-area-inset-top)); /* 8px = main's usual top padding */
-  }
-  /* When the bar drops to the bottom over a results list, the room it used at the top
-     is kept (body.keep-gap, --bar-h set by keepGap() in app.js) so the list doesn't jump
-     up, and filled with the Ask AI shortcuts. */
-  body.bottom-bar.keep-gap:not(.searching) #gap-bar {
-    display: flex;
-  }
 }
-#gap-bar {
-  display: none;
-  box-sizing: border-box;
-  height: var(--bar-h, 0px);
-  gap: 8px;
-  align-items: center;
-}
-.ai-chip {
-  display: flex;
-  justify-content: center;
-  flex: 1;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--accent-bg);
-  border-radius: 8px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font: inherit;
-  font-size: 0.92rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-#gap-bar .hist-chip {
-  display: none;
-  text-decoration: none;
-}
-#gap-bar.has-history .hist-chip {
-  display: flex;
-}
-/* "✦ Spellcheck " / "✦ Define " keep their edge spaces and size; a long query is cut (…). */
-.ai-chip > span {
-  flex-shrink: 0;
-  white-space: pre;
-}
-.ai-chip > .ai-q {
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ai-chip:active {
-  border-color: var(--accent);
-}
-
 /* Empty home: dim everything but the search bar (and the "Recent searches" hint). */
 body.idle main > :not(#results) {
   opacity: 0.35;
@@ -1519,13 +1495,6 @@ h2 a.link {
     display: none;
   }
 }
-/* the strip's button already links to the history; don't repeat it in the heading */
-@media (max-width: 640px) {
-  body.bottom-bar.keep-gap:not(.searching) #gap-bar.has-history ~ #results h2 a.link[href="#history"] {
-    display: none;
-  }
-}
-
 .btn-small {
   margin-top: 8px;
   padding: 8px 14px;
@@ -1545,5 +1514,11 @@ h2 a.link {
 
 /* the history page filters instead of searching: no AI buttons */
 body.history-mode .q-ai {
+  display: none;
+}
+
+/* Quick buttons off a search list: only "Ask AI" (opens the chat about this page) */
+#quick-bar.no-query #clear-input,
+#quick-bar.no-query .q-ai[data-mode="spell"] {
   display: none;
 }

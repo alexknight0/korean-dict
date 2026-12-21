@@ -92,20 +92,19 @@ def main():
 
         page.route("https://generativelanguage.googleapis.com/**", fake_gemini)
 
-        # 1. Every search ends with an "Ask AI" section; the Firebase SDK only loads once a row is pressed.
+        # 1. Search lists have no Ask AI section any more; the quick buttons do it. The Firebase SDK
+        #    only loads once one is pressed.
         page.goto(base + "#q=먹엇다")
-        page.wait_for_selector(".ask-ai")
-        assert page.locator("#results h2").all_inner_texts()[-1] == "Ask AI"
-        assert page.locator("#results > *").last.locator(".ask-ai").count() == 2
-        assert page.get_attribute("#q", "placeholder") == "Search"
-        rows = page.locator("#results .ask-ai .ai-title").all_inner_texts()
-        assert rows == ["✦ Spellcheck 먹엇다", "✦ Define 먹엇다"], rows
+        page.wait_for_selector("#results .hint, #results ul.results")
+        assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
+        quick = page.locator("#quick-bar button:visible")
+        assert quick.all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Ask AI"], quick.all_text_contents()
         page.wait_for_load_state("networkidle")
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
-        print("1/4 Ask AI section last; SDK not loaded until pressed")
+        print("1/4 no Ask AI section; quick buttons; SDK not loaded until pressed")
 
         # 2. Spellcheck opens a chat that signs in, asks for a key, then streams the answer.
-        page.click(".ai-spell .ask-ai")
+        page.click("#quick-bar [data-mode=spell]")
         page.wait_for_selector("#chat .ai-key")
         assert page.locator("#chat").is_visible()
         assert page.inner_text(".chat-msg.user") == "Spellcheck 먹엇다"  # the chat shows the short label
@@ -127,8 +126,8 @@ def main():
 
         # 4. Define from another search: its own prompt, key already saved.
         page.goto(base + "#q=갑분싸")
-        page.wait_for_selector(".ai-define .ask-ai")
-        page.click(".ai-define .ask-ai")
+        page.wait_for_selector("#results .hint, #results ul.results")
+        page.click("#quick-bar [data-mode=define]")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
         assert page.inner_text(".chat-msg.user") == "Define 갑분싸"
         prompt = gemini[-1]["contents"][-1]["parts"][0]["text"]
