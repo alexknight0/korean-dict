@@ -121,9 +121,8 @@ const Dict = (() => {
   const SIMILAR_FINAL = { 0: [21, 27], 1: [24, 2], 2: [1, 24], 24: [1, 2], 17: [26], 26: [17], 4: [16, 21], 16: [4, 21], 21: [4, 16, 0] };
   for (const f of T_FINALS) SIMILAR_FINAL[f] = T_FINALS.filter((x) => x !== f);
 
-  /** Spellings one similar jamo away from a Hangul key (at most `limit`). */
-  function similarSpellings(key, limit = 80) {
-    const chars = Array.from(key);
+  /** Every single similar-jamo change to a Hangul key: [{i, comp, val}] (syllable, part, new index). */
+  function similarChanges(chars) {
     const out = [];
     chars.forEach((ch, i) => {
       const code = ch.codePointAt(0) - 0xac00;
@@ -131,25 +130,66 @@ const Dict = (() => {
       const jong = code % 28;
       const jung = ((code - jong) / 28) % 21;
       const cho = Math.floor(code / 588);
-      const swap = (c, v, j) => chars.slice(0, i).join("") + String.fromCodePoint(0xac00 + (c * 21 + v) * 28 + j) + chars.slice(i + 1).join("");
-      for (const v of SIMILAR_VOWEL[jung] || []) out.push(swap(cho, v, jong));
-      for (const j of SIMILAR_FINAL[jong] || []) out.push(swap(cho, jung, j));
-      for (const c of SIMILAR_INITIAL[cho] || []) out.push(swap(c, jung, jong));
+      for (const v of SIMILAR_VOWEL[jung] || []) out.push({ i, comp: "v", val: v });
+      for (const j of SIMILAR_FINAL[jong] || []) out.push({ i, comp: "f", val: j });
+      for (const c of SIMILAR_INITIAL[cho] || []) out.push({ i, comp: "c", val: c });
     });
-    return out.slice(0, limit);
+    return out;
   }
 
-  /** Index rows of dictionary words spelled almost like `key` (one similar jamo changed),
-      learner words first. Used when a search finds nothing. */
+  /** The key with some changes applied (each on a different syllable part). */
+  function applyChanges(chars, changes) {
+    const out = chars.slice();
+    for (const { i, comp, val } of changes) {
+      const code = out[i].codePointAt(0) - 0xac00;
+      let jong = code % 28;
+      let jung = ((code - jong) / 28) % 21;
+      let cho = Math.floor(code / 588);
+      if (comp === "v") jung = val;
+      else if (comp === "f") jong = val;
+      else cho = val;
+      out[i] = String.fromCodePoint(0xac00 + (cho * 21 + jung) * 28 + jong);
+    }
+    return out.join("");
+  }
+
+  /** Spellings one (or, with pairs, two) similar jamo away from a Hangul key (at most `limit`). */
+  function similarSpellings(key, pairs = false, limit = 500) {
+    const chars = Array.from(key);
+    const changes = similarChanges(chars);
+    const out = new Set();
+    if (!pairs) {
+      for (const c of changes) out.add(applyChanges(chars, [c]));
+    } else {
+      for (let x = 0; x < changes.length; x++) {
+        for (let y = x + 1; y < changes.length; y++) {
+          const a = changes[x], b = changes[y];
+          if (a.i === b.i && a.comp === b.comp) continue; // the same part twice is just another single change
+          out.add(applyChanges(chars, [a, b]));
+          if (out.size >= limit) break;
+        }
+        if (out.size >= limit) break;
+      }
+    }
+    out.delete(key);
+    return [...out];
+  }
+
+  /** Index rows of dictionary words spelled almost like `key`: [{row, spelling, dist}], dist 1 (one similar
+      jamo changed) or 2. Two changes are only tried when one change finds fewer than 5 words. Used when
+      a search finds nothing. */
   async function similar(key) {
     const rows = new Map();
+    const add = (r, spelling, dist) => r && !rows.has(r[0]) && rows.set(r[0], { row: r, spelling, dist });
     await Promise.all(
       similarSpellings(key).map(async (spelling) => {
-        const found = [await row(spelling).catch(() => null)];
-        if (Array.from(spelling).length >= 2) for (const b of await baseForms(spelling).catch(() => [])) found.push(b.row);
-        for (const r of found) if (r && !rows.has(r[0])) rows.set(r[0], { row: r, spelling });
+        add(await row(spelling).catch(() => null), spelling, 1);
+        if (Array.from(spelling).length >= 2) for (const b of await baseForms(spelling).catch(() => [])) add(b.row, spelling, 1);
       })
     );
+    if (rows.size < 5) {
+      await Promise.all(similarSpellings(key, true).map(async (spelling) => add(await row(spelling).catch(() => null), spelling, 2)));
+    }
     return [...rows.values()];
   }
 

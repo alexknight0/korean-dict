@@ -473,7 +473,7 @@ async function search(q) {
       if (hangul) {
         const sim = (await Dict.similar(key)).filter((s) => shownRow(s.row));
         if (token !== searchToken || !sim.length) return;
-        sim.sort((a, b) => (b.row[3] ? 1 : 0) - (a.row[3] ? 1 : 0));
+        sim.sort((a, b) => a.dist - b.dist || (b.row[3] ? 1 : 0) - (a.row[3] ? 1 : 0)); // closer spellings first, then learner words
         const list = el("div", null, el("h2", null, "Did you mean"), el("ul", { class: "results" }, sim.slice(0, 8).map(({ row: r }) => resultItem(r[0], r[1], r[2], r[3]))));
         resultsEl.querySelector(".hint").after(list);
         return;
