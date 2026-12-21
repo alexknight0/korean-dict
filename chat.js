@@ -141,8 +141,8 @@ const chatUI = (() => {
 
   // ---------------------------------------------------------------- DOM
   // Icons: a back arrow ("back to the dictionary": the chat is kept, not closed), a plus (new chat) and
-  // a list (history). No dictionary bar here: the message box is always shown, and these three
-  // buttons sit at the bottom under it, where the dictionary's search bar is.
+  // a list (history). No bar: the three buttons float at the bottom right just above the message box,
+  // history and new chat above Back, where the dictionary's ✦ button is.
   const ICON_BACK = "M19 12H5M12 19l-7-7 7-7";
   const ICON_HISTORY = "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01";
   const ICON_NEW = "M12 5v14M5 12h14"; // plus
@@ -158,7 +158,7 @@ const chatUI = (() => {
   const backBtn = barBtn("cb-back", "Back to the dictionary", ICON_BACK, () => close());
   const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, () => toggleHistory());
   const newBtn = barBtn("cb-new", "New chat", ICON_NEW, () => newChat());
-  const bar = el("div", { class: "chat-bar" }, backBtn, newBtn, historyBtn);
+  const fabs = el("div", { class: "chat-fabs" }, el("div", { class: "chat-fabs-in" }, historyBtn, newBtn, backBtn));
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
   const historyEl = el("div", { class: "chat-history", hidden: true });
   const field = el("textarea", {
@@ -172,47 +172,19 @@ const chatUI = (() => {
     "aria-label": "Message",
   });
   const sendBtn = el("button", { type: "submit", class: "chat-send", "aria-label": "Send", onclick: () => busy && stopper?.abort() }, "↑");
-  const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
+  // Clear: empties the message box (shown while it has text); keeps the focus so the keyboard stays up.
+  const clearBtn = el("button", { type: "button", class: "chat-clear", hidden: true, "aria-label": "Clear the message box" }, "Clear");
+  clearBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+  clearBtn.addEventListener("click", () => {
+    field.value = "";
+    grow();
+    field.focus();
+  });
+  const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, clearBtn, sendBtn);
   // A tap on Send must not take the focus from the message box (the keyboard would close).
   sendBtn.addEventListener("pointerdown", (e) => e.preventDefault());
-  const head = el("div", { class: "chat-head" }, titleEl);
-  const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, head, log, historyEl, form, bar);
+  const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, fabs, form);
   document.body.append(panel);
-
-  // Phones: while the keyboard is up (the message box is focused) the Back / New chat / History buttons
-  // move from the bottom into the top bar, to the right of the title, so they aren't squeezed
-  // between the message box and the keyboard.
-  const phone = matchMedia("(max-width: 640px)");
-  const placeBar = () => {
-    const top = phone.matches && document.activeElement === field;
-    panel.classList.toggle("kb", top);
-    (top ? head : panel).append(bar);
-  };
-  field.addEventListener("focus", placeBar);
-  field.addEventListener("blur", () => setTimeout(placeBar, 0));
-  // Android keeps the message box focused when the keyboard is dismissed (back gesture), which would
-  // leave the buttons up in the top bar: when the viewport grows back, blur the box so they return.
-  let chatFull = 0; // viewport height without the keyboard
-  let chatKb = false;
-  field.addEventListener("focus", () => {
-    if (vv && !chatKb) chatFull = vv.height;
-  });
-  field.addEventListener("blur", () => (chatKb = false));
-  if (vv) {
-    vv.addEventListener("resize", () => {
-      if (document.activeElement !== field) {
-        chatFull = vv.height;
-        chatKb = false;
-        return;
-      }
-      if (vv.height > chatFull) chatFull = vv.height;
-      if (vv.height < chatFull - KEYBOARD_MIN) chatKb = true;
-      else if (chatKb && vv.height > chatFull - KEYBOARD_MIN / 2) {
-        chatKb = false;
-        field.blur();
-      }
-    });
-  }
 
   const finePointer = matchMedia("(pointer: fine)");
   field.addEventListener("keydown", (e) => {
@@ -232,6 +204,7 @@ const chatUI = (() => {
     const want = field.scrollHeight + borders;
     field.style.height = Math.min(want, MAX_FIELD) + "px";
     field.style.overflowY = want > MAX_FIELD ? "auto" : "hidden";
+    clearBtn.hidden = !field.value;
   };
   field.addEventListener("input", grow);
 
@@ -395,7 +368,17 @@ const chatUI = (() => {
     if (panel.hidden) open();
     current = freshChat(ctx);
     if (mode === "ask") {
-      if (query) current.preamble = { label: label(query), text: prompt(query) };
+      // The ✦ button: your most recent conversation (a new one if there is none), with what you typed
+      // in the message box. The context it sees is the page you are on now.
+      chats = loadChats();
+      const latest = chats.slice().sort((x, y) => y.at - x.at)[0];
+      if (latest) {
+        current = latest;
+        current.ctx = ctx;
+      } else {
+        current = freshChat(ctx);
+        if (query) current.preamble = { label: label(query), text: prompt(query) };
+      }
       showConversation();
       field.value = query;
       grow();

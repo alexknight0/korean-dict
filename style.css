@@ -884,42 +884,40 @@ body.chat-open {
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.4);
   }
 }
-/* The chat has no dictionary bar: the message box is always shown, and under it a row with
-   Back (to the dictionary), New chat and History, where the dictionary's search bar is. */
-.chat-bar {
-  order: 3;
+/* The chat has no bar: the buttons float at the bottom right just above the message box
+   (history and new chat above Back, where the dictionary's ✦ button is). */
+.chat-fabs {
+  position: relative;
+  height: 0;
+  z-index: 3;
+}
+.chat-fabs-in {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
   display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 8px 12px max(8px, env(safe-area-inset-bottom));
-  background: var(--bar);
-  color: #fbfaf7;
+  flex-direction: column;
+  gap: 8px;
 }
 .cb {
-  flex: none;
-  width: 48px;
-  height: 44px;
+  width: 46px;
+  height: 42px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.28);
-  color: #fbfaf7;
+  border: 1px solid var(--accent-bg);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
   font: inherit;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-}
-.cb-new {
-  margin-left: auto;
 }
 .cb:disabled {
   opacity: 0.4;
 }
 .cb.on {
-  border-color: rgba(251, 250, 247, 0.6);
-}
-.cb:active:not(:disabled) {
-  background: rgba(0, 0, 0, 0.45);
+  border-color: var(--accent);
 }
 .cb-ic {
   display: flex;
@@ -929,33 +927,7 @@ body.chat-open {
   width: 22px;
   height: 22px;
 }
-/* what the chat is about: a slim line above the messages; while the keyboard is up the Back / New /
-   History buttons join it on the right (chat.js moves them) */
-.chat-head {
-  order: -1;
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--line);
-}
-.chat-head .chat-title {
-  flex: 1;
-  min-width: 0;
-  border-bottom: 0;
-}
-.chat-head .chat-bar {
-  flex: none;
-  order: 0;
-  padding: 0 10px 0 0;
-  gap: 8px;
-  background: none;
-}
-.chat-head .cb {
-  width: 42px;
-  height: 38px;
-}
-.chat-head .cb-new {
-  margin-left: 0;
-}
+/* what the chat is about: a slim line above the messages */
 .chat-title {
   order: -1;
   display: flex;
@@ -1090,6 +1062,22 @@ body.chat-open {
 }
 .chat-input:focus {
   outline: 1px solid var(--accent);
+}
+.chat-clear {
+  flex: none;
+  align-self: center;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-bg);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chat-clear[hidden] {
+  display: none;
 }
 .chat-send {
   flex: none;
@@ -1375,14 +1363,48 @@ h2 a.link {
   text-decoration: none;
 }
 
-/* Clear / Spellcheck / Define: above the keyboard while typing, above the bar otherwise (phones) */
+/* Spellcheck <your text> at the far left, Clear and the ✦ (Ask AI) at the right: above the keyboard
+   while typing, above the bar otherwise (phones) */
 #quick-bar {
   position: fixed;
+  left: 12px;
   right: 12px;
   bottom: 10px;
   z-index: 4;
   display: flex;
   gap: 8px;
+  align-items: center;
+  pointer-events: none; /* only the buttons take taps */
+}
+#quick-bar button {
+  pointer-events: auto;
+}
+#quick-bar .q-right {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+#quick-bar .q-spell {
+  display: flex;
+  min-width: 0;
+  max-width: calc(100% - 130px);
+}
+#quick-bar .q-spell .q-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#quick-bar .q-ask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  padding: 9px 0;
+}
+#quick-bar .q-ask svg {
+  width: 20px;
+  height: 20px;
 }
 #quick-bar.above-bar {
   bottom: calc(66px + env(safe-area-inset-bottom) + 12px);

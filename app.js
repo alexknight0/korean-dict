@@ -1263,6 +1263,7 @@ input.addEventListener("blur", () => setTimeout(updateBar, 0));
 // the keyboard is closed. Pressing one keeps focus, so the keyboard stays open for Clear.
 const quickBar = $("#quick-bar");
 const quickSpell = quickBar.querySelector('[data-mode="spell"]');
+const quickSpellText = quickSpell.querySelector(".q-text");
 const quickAsk = quickBar.querySelector('[data-mode="ask"]');
 const quickClear = $("#clear-input");
 
@@ -1286,6 +1287,7 @@ function syncQuick() {
   // Ask AI always shows; Spellcheck needs something to check, Clear something to clear.
   quickBar.hidden = chatOpen;
   quickSpell.hidden = !(typing ? !!text : hasQuery);
+  quickSpellText.textContent = typing ? text : resultsEl.dataset.query || text; // "Spellcheck <what you typed>"
   quickClear.hidden = !input.value || !(typing || hasQuery);
   quickBar.classList.toggle("above-bar", !typing && settings.bottomBar);
   quickAsk.classList.toggle("prompt-like", looksLikePrompt(input.value));

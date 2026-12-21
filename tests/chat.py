@@ -98,41 +98,31 @@ def main():
         assert page.inner_text(".chat-log").strip() == "Ask anything." and page.locator(".chat-chip").count() == 0
         assert page.locator(".chat-title small").count() == 0
         assert page.locator(".chat-form").is_visible(), "the message box is always shown"
-        assert page.locator(".chat-ask, .chat-brand, .chat-bar .home-link, .chat-bar .fab").count() == 0  # no dictionary bar
+        assert page.locator(".chat-bar").count() == 0  # no bar at the bottom
         no_bar = "() => { const f = document.querySelector('.chat-input'); return f.scrollHeight <= f.clientHeight; }"
         type_in(page, "line one")
         assert page.evaluate(no_bar), "one line has a scroll bar"
+        assert page.locator(".chat-clear").is_visible()  # the message box has its own Clear
         type_in(page, "line one\nline two\nline three")
         assert page.evaluate(no_bar), "3 lines have a scroll bar"
         type_in(page, "\n".join(["x"] * 12))
         assert page.evaluate("document.querySelector('.chat-input').getBoundingClientRect().height") <= 160
-        type_in(page, "typing")
-        page.focus(".chat-input")
-        page.wait_for_selector("#chat.kb")
-        head = page.locator(".chat-head .chat-bar").bounding_box()  # keyboard up: buttons in the top bar, right of the title
-        title = page.locator(".chat-title").bounding_box()
-        assert head["y"] < 60 and head["x"] >= title["x"] + 100 and page.locator(".chat-head .cb").count() == 3, (head, title)
-        # Android leaves the box focused when the keyboard is dismissed: shrink then restore the viewport.
-        page.set_viewport_size({"width": 390, "height": 500})  # keyboard opens
-        page.wait_for_timeout(150)
-        assert page.locator("#chat.kb").count() == 1
-        page.set_viewport_size({"width": 390, "height": 844})  # keyboard dismissed, no blur event
-        page.wait_for_function("!document.querySelector('#chat.kb')")
-        assert page.evaluate("document.activeElement !== document.querySelector('.chat-input')")
-        page.evaluate("const f = document.querySelector('.chat-input'); f.value = ''; f.dispatchEvent(new Event('input'))")
+        page.click(".chat-clear")
+        assert page.input_value(".chat-input") == "" and page.locator(".chat-clear").is_hidden()
+        assert page.evaluate("document.activeElement === document.querySelector('.chat-input')")  # keyboard stays up
+        # the buttons float above the message box at the bottom right: history, new chat, then Back (where ✦ was)
         form = page.locator(".chat-form").bounding_box()
-        bar = page.locator(".chat-bar").bounding_box()
-        assert bar["y"] + bar["height"] == 844 and abs(bar["y"] - (form["y"] + form["height"])) < 1.5, (bar, form)  # buttons under the box
-        back = page.locator(".chat-bar .cb-back").bounding_box()
+        back = page.locator(".cb-back").bounding_box()
         new = page.locator(".cb-new").bounding_box()
         hist = page.locator(".cb-history").bounding_box()
-        assert back["x"] < 20 and new["x"] > back["x"] and hist["x"] > new["x"], (back, new, hist)
-        assert page.get_attribute(".chat-bar .cb-back", "aria-label") == "Back to the dictionary"
-        assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
+        assert back["x"] > 300 and abs(back["x"] - new["x"]) < 1 and abs(back["x"] - hist["x"]) < 1, (back, new, hist)
+        assert hist["y"] < new["y"] < back["y"] and back["y"] + back["height"] < form["y"], (hist, new, back, form)
+        assert page.get_attribute(".cb-back", "aria-label") == "Back to the dictionary"
+        assert page.locator('[aria-label="Close chat"]').count() == 0  # no x
         empty = page.locator(".chat-empty").bounding_box()
         assert abs(empty["x"] + empty["width"] / 2 - 195) < 3 and 250 < empty["y"] < 500, empty  # "Ask anything." centred
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
-        page.click(".chat-bar .cb-back")
+        page.click(".cb-back")
         page.wait_for_selector("#chat", state="hidden")
         open_chat(page)
         print("1/6 Ask AI opens a full-screen chat with suggestions, message box and bottom buttons")
@@ -247,9 +237,11 @@ def main():
         page.wait_for_selector('#results[data-query="사랑"]', state="attached")
         page.wait_for_function("!document.querySelector('#chat.busy')")
         n = len(calls)
+        # With no earlier conversation the ✦ button starts a new one, with your Ask AI context prompt.
+        page.evaluate("localStorage.removeItem('korean-dict-chats')")
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
-        # Ask AI sends nothing: your text is in the message box, the context shows as the first message.
+        # Ask AI sends nothing: your text is in the message box; the context goes with your first message.
         assert page.input_value(".chat-input") == "사랑"
         assert page.locator(".chat-msg.context").count() == 0  # the context is sent, not shown
         page.wait_for_timeout(300)

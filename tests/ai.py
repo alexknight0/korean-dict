@@ -98,7 +98,7 @@ def main():
         page.wait_for_selector("#results .hint, #results ul.results")
         assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
         quick = page.locator("#quick-bar button:visible")
-        assert quick.all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Ask AI"], quick.all_text_contents()
+        assert [t.replace("\xa0", " ").strip() for t in quick.all_text_contents()] == ["✦ Spellcheck 먹엇다", "Clear", ""], quick.all_text_contents()
         page.wait_for_load_state("networkidle")
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         print("1/4 no Ask AI section; quick buttons; SDK not loaded until pressed")
@@ -132,13 +132,15 @@ def main():
         page.wait_for_selector("#chat", state="visible")
         assert page.input_value(".chat-input") == "갑분싸"
         assert page.locator(".chat-msg.context").count() == 0 and len(gemini) == n  # context is sent, not shown
+        # The ✦ button goes to your most recent conversation (the Spellcheck one from step 2), not a new chat.
+        assert page.locator(".chat-msg.user").first.inner_text() == "Spellcheck 먹엇다"
         page.click(".chat-send")
-        page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
-        assert page.inner_text(".chat-msg.user") == "갑분싸"
-        prompt = gemini[-1]["contents"][-1]["parts"][0]["text"]
-        assert "갑분싸" in prompt and "Do not invent a meaning" in prompt and prompt.endswith("\n\n갑분싸"), prompt
+        page.wait_for_function("document.querySelectorAll('.chat-msg.user').length === 2 && !document.querySelector('#chat.busy')")
+        contents = gemini[-1]["contents"]
+        assert [c["role"] for c in contents] == ["user", "model", "user"], contents
+        assert contents[-1]["parts"][0]["text"] == "갑분싸", contents[-1]
         # Tapping Ask AI part way through typing uses everything typed so far, not the last search.
-        page.click(".chat-bar .cb-back")
+        page.click(".cb-back")
         page.wait_for_selector("#chat", state="hidden")
         page.goto(base + "#")
         page.click("#q")
