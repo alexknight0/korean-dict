@@ -98,7 +98,7 @@ def main():
         page.wait_for_selector("#results .hint, #results ul.results")
         assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
         quick = page.locator("#quick-bar button:visible")
-        assert quick.all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Ask AI"], quick.all_text_contents()
+        assert quick.all_text_contents() == ["✦ Spellcheck", "✦ Ask AI", "Clear"], quick.all_text_contents()
         page.wait_for_load_state("networkidle")
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         print("1/4 no Ask AI section; quick buttons; SDK not loaded until pressed")
@@ -124,16 +124,22 @@ def main():
         page.wait_for_function("location.hash.startsWith('#q=')")
         print("3/4 click through to a word")
 
-        # 4. Define from another search: its own prompt, key already saved.
+        # 4. Ask AI from another search: nothing is sent, your text is in the box and the context is the first message.
         page.goto(base + "#q=갑분싸")
         page.wait_for_selector("#results .hint, #results ul.results")
-        page.click("#quick-bar [data-mode=define]")
+        n = len(gemini)
+        page.click("#quick-bar [data-mode=ask]")
+        page.wait_for_selector("#chat", state="visible")
+        assert page.input_value(".chat-input") == "갑분싸"
+        assert page.locator(".chat-msg.context").count() == 1 and len(gemini) == n
+        page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
-        assert page.inner_text(".chat-msg.user") == "Define 갑분싸"
+        assert page.inner_text(".chat-msg.user") == "갑분싸"
         prompt = gemini[-1]["contents"][-1]["parts"][0]["text"]
-        assert "갑분싸" in prompt and "Do not invent a meaning" in prompt, prompt
-        print("4/4 Define: its own prompt")
+        assert "갑분싸" in prompt and "Do not invent a meaning" in prompt and prompt.endswith("\n\n갑분싸"), prompt
+        print("4/4 Ask AI: text in the box, context as the first message")
         browser.close()
+    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all ok")
 

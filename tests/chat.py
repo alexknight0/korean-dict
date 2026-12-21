@@ -38,18 +38,20 @@ def sse(*pieces):
 
 
 def type_in(page, text):
-    """Phones: tap the bar's box (the bar moves to the top, the message box opens), then type."""
-    if not page.locator("#chat.typing").count():
-        page.click(".chat-ask")
-        page.wait_for_selector("#chat.typing")
+    """The message box is always there: just type."""
     page.fill(".chat-input", text)
     page.dispatch_event(".chat-input", "input")
 
 
 def done_typing(page):
-    """Close the keyboard: the bar goes back down."""
+    """Nothing to do: the layout doesn't change with the keyboard any more."""
     page.evaluate("document.querySelector('.chat-input').blur()")
-    page.wait_for_selector("#chat:not(.typing)")
+
+
+def open_chat(page):
+    """The chat opens from the Ask AI button; this resumes the chat for the page like the old ✦ button did."""
+    page.evaluate("chatUI.open()")
+    page.wait_for_selector("#chat", state="visible")
 
 
 def main():
@@ -81,62 +83,45 @@ def main():
 
         page.route("https://generativelanguage.googleapis.com/**", fake_gemini)
 
-        # 1. The button is there, the SDK isn't loaded, the chat covers the phone screen.
+        # 1. Ask AI is there, the SDK isn't loaded, the chat covers the phone screen with its message box always shown.
         page.goto(base + "#w=먹다")
         page.wait_for_selector("#entry h1")
-        assert page.locator("#chat-btn").is_visible()
+        assert page.locator("#chat-btn").count() == 0  # no ✦ in the search bar
+        assert page.locator("#quick-bar [data-mode=ask]").is_visible()
         assert page.locator("#chat").is_hidden()
-        dict_bar = page.locator("header").bounding_box()
-        gear = page.locator("#settings-btn").bounding_box()
-        star = page.locator("#chat-btn").bounding_box()
-        assert gear["x"] <= 20 and gear["y"] + gear["height"] < dict_bar["y"] and dict_bar["y"] - (gear["y"] + gear["height"]) < 20, (gear, dict_bar)  # gear floats above the bar, bottom left
-        assert star["x"] > 330 and "Search" == page.get_attribute("#q", "placeholder")
-        page.click("#chat-btn")
+        assert page.get_attribute("#q", "placeholder") == "Search / Ask Gemini"
+        page.click("#quick-bar [data-mode=ask]")
+        page.wait_for_selector("#chat", state="visible")
         box = page.locator("#chat").bounding_box()
         assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
         assert "먹다" in page.inner_text(".chat-title")
         assert page.locator(".chat-chip").count() == 3
-        assert page.locator(".chat-form").is_hidden(), "message box shows before the box is tapped"
-        assert page.get_attribute(".chat-ask", "placeholder") == "Ask Gemini"
+        assert page.locator(".chat-form").is_visible(), "the message box is always shown"
+        assert page.locator(".chat-ask, .chat-brand, .chat-bar .home-link, .chat-bar .fab").count() == 0  # no dictionary bar
         no_bar = "() => { const f = document.querySelector('.chat-input'); return f.scrollHeight <= f.clientHeight; }"
         type_in(page, "line one")
-        assert page.evaluate("document.activeElement === document.querySelector('.chat-input')"), "message box not focused"
-        top = page.locator(".chat-bar").bounding_box()
-        assert top["y"] == 0, top  # bar moved to the top while typing
-        assert page.locator(".chat-bar .fab").first.is_hidden(), "floating buttons should hide while typing"
-        assert page.evaluate(no_bar), "empty box has a scroll bar"
+        assert page.evaluate(no_bar), "one line has a scroll bar"
         type_in(page, "line one\nline two\nline three")
         assert page.evaluate(no_bar), "3 lines have a scroll bar"
         type_in(page, "\n".join(["x"] * 12))
         assert page.evaluate("document.querySelector('.chat-input').getBoundingClientRect().height") <= 160
-        type_in(page, "draft text")
-        done_typing(page)
-        assert page.input_value(".chat-ask") == "draft text"  # kept in the bar's box
-        assert page.locator(".chat-form").is_hidden()
         type_in(page, "")
-        done_typing(page)
+        form = page.locator(".chat-form").bounding_box()
         bar = page.locator(".chat-bar").bounding_box()
-        assert bar["y"] + bar["height"] == 844, bar  # bar back at the bottom
-        assert abs(bar["height"] - dict_bar["height"]) < 0.5, (bar["height"], dict_bar["height"])  # same size as the search bar
+        assert bar["y"] + bar["height"] == 844 and abs(bar["y"] - (form["y"] + form["height"])) < 1.5, (bar, form)  # buttons under the box
         back = page.locator(".chat-bar .cb-back").bounding_box()
-        assert abs(back["x"] - star["x"]) < 2 and abs(back["y"] - star["y"]) < 2, (back, star)  # book where ✦ was
+        new = page.locator(".cb-new").bounding_box()
+        hist = page.locator(".cb-history").bounding_box()
+        assert back["x"] < 20 and new["x"] > back["x"] and hist["x"] > new["x"], (back, new, hist)
         assert page.get_attribute(".chat-bar .cb-back", "aria-label") == "Back to the dictionary"
-        # floating column above the book: gear, then history, then new chat
-        g = page.locator(".chat-bar .fab").nth(0).bounding_box()
-        h = page.locator(".cb-history").bounding_box()
-        n = page.locator(".cb-new").bounding_box()
-        assert g["x"] <= 20 and g["y"] + g["height"] < bar["y"], (g, bar)
-        assert h["y"] + h["height"] <= g["y"] and n["y"] + n["height"] <= h["y"], (g, h, n)
-        assert page.locator(".cb-stop").is_hidden()
         assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
         empty = page.locator(".chat-empty").bounding_box()
         assert empty["y"] < 150, empty  # at the top, not centred
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
         page.click(".chat-bar .cb-back")
         page.wait_for_selector("#chat", state="hidden")
-        page.screenshot(path="/tmp/korean-dict-chat-fab.png")
-        page.click("#chat-btn")
-        print("1/6 button opens a full-screen chat with suggestions")
+        open_chat(page)
+        print("1/6 Ask AI opens a full-screen chat with suggestions, message box and bottom buttons")
 
         # 2. First send: sign in, then ask for a key, then the streamed answer.
         type_in(page, "hi")
@@ -171,7 +156,6 @@ def main():
         done_typing(page)
         page.click('[aria-label="New chat"]')
         assert page.locator(".chat-msg").count() == 0
-        assert page.locator("#chat.typing").count() == 1  # a new chat opens the message box
         page.fill(".chat-input", "second chat")
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
@@ -196,7 +180,7 @@ def main():
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
         assert page.url.endswith("#w=%EB%A8%B9%EB%8B%A4")
-        page.click("#chat-btn")
+        open_chat(page)
         assert page.locator(".chat-msg").count() == 4
         page.click(".chat-msg.model a.chat-ko >> nth=1")
         page.wait_for_selector("#chat", state="hidden")
@@ -206,17 +190,16 @@ def main():
         # 6a. Settings -> Gemini prompts: shows the default, a custom prompt reaches Gemini, reset restores.
         CHAT_BOX = "#prompts [data-prompt=chatPrompt] textarea"
         SPELL_BOX = "#prompts [data-prompt=spellPrompt] textarea"
-        DEFINE_BOX = "#prompts [data-prompt=definePrompt] textarea"
+        ASK_BOX = "#prompts [data-prompt=askPrompt] textarea"
         page.click("#settings-btn")
         page.click("#open-prompts")
         assert "Korean tutor" in page.input_value(CHAT_BOX)
-        assert "{query}" in page.input_value(SPELL_BOX) and "{query}" in page.input_value(DEFINE_BOX)
+        assert "{query}" in page.input_value(SPELL_BOX) and "{query}" in page.input_value(ASK_BOX)
         page.fill(CHAT_BOX, "Answer only in pirate speak.")
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
-        page.click("#chat-btn") if page.locator("#chat").is_hidden() else None
+        open_chat(page) if page.locator("#chat").is_hidden() else None
         page.click('[aria-label="New chat"]')
-        page.wait_for_selector("#chat.typing")
         page.fill(".chat-input", "custom")
         page.click(".chat-send")
         page.wait_for_function("!document.querySelector('#chat.busy')")
@@ -231,7 +214,7 @@ def main():
         assert json.loads(page.evaluate("localStorage.getItem('korean-dict-settings')"))["chatPrompt"] == ""
         # Spellcheck / Define prompts: custom text with {query} (and one without) reaches Gemini.
         page.fill(SPELL_BOX, "Check {query} please {hint}")
-        page.fill(DEFINE_BOX, "Explain only")
+        page.fill(ASK_BOX, "Explain only")
         page.screenshot(path="/tmp/korean-dict-chat-settings.png")
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
@@ -249,23 +232,32 @@ def main():
         page.goto(base + "#q=사랑")
         page.wait_for_selector('#results[data-query="사랑"]', state="attached")
         page.wait_for_function("!document.querySelector('#chat.busy')")
-        page.click("#quick-bar [data-mode=define]")
+        n = len(calls)
+        page.click("#quick-bar [data-mode=ask]")
+        page.wait_for_selector("#chat", state="visible")
+        # Ask AI sends nothing: your text is in the message box, the context shows as the first message.
+        assert page.input_value(".chat-input") == "사랑"
+        assert page.locator(".chat-msg.context").inner_text().count("Ask AI 사랑") == 1
+        page.wait_for_timeout(300)
+        assert len(calls) == n
+        page.click(".chat-send")
         for _ in range(50):
-            if len(calls) > n + 1:
+            if len(calls) > n:
                 break
             page.wait_for_timeout(100)
-        assert len(calls) > n + 1
+        assert len(calls) > n
         sent = calls[-1][1]["contents"][0]["parts"][0]["text"]
-        assert sent == 'Explain only\n"사랑"', sent
+        assert sent == 'Explain only\n"사랑"\n\n사랑', sent  # context + your message
+        assert page.locator(".chat-msg.user").first.inner_text() == "사랑"  # the bubble shows only your text
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
-        page.click("#chat-btn")
+        open_chat(page)
         print("6a/6 custom Gemini prompts in Settings")
 
         # 6. Fallback to another model; bad key shows the key form; wide screen = side panel.
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
-        page.click("#chat-btn")
+        open_chat(page)
         type_in(page, "overload")
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
@@ -277,6 +269,7 @@ def main():
 
         browser.close()
     errors = [e for e in errors if "503" not in e]  # the fake overload
+    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all passed")
 

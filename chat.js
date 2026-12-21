@@ -23,7 +23,7 @@ const DEFAULT_CHAT_PROMPT =
 // page's search results are sent as context, so Gemini sees what the dictionary found.
 const isLatinQuery = (q) => /^[a-z\s'.,-]+$/i.test(q);
 
-// Editable in Settings -> Gemini prompts (settings.spellPrompt / definePrompt, "" = default).
+// Editable in Settings -> Gemini prompts (settings.spellPrompt / askPrompt, "" = default).
 // {query} = the searched text, {hint} = a note picked from how the text looks.
 const DEFAULT_SPELL_PROMPT = [
   "I searched my Korean–English dictionary for this, and it may not have found the word I wanted " +
@@ -50,26 +50,15 @@ const spellHint = (query) =>
       "mix-up, a missing or extra syllable), I may be misremembering how it is spelled, or it may be a " +
       "conjugated form, a phrase, slang or a spoken contraction that the dictionary doesn't list.";
 
-const DEFAULT_DEFINE_PROMPT = [
-  "My Korean–English dictionary has no entry for this, and I believe it is spelled correctly:",
-  '"{query}"',
-  "",
-  "It may be slang, internet language, a new word, an abbreviation, a loanword, a dialect word, a proper noun, " +
-    "a set phrase, or a conjugated form of a word.{hint}",
-  "",
-  "If you know it as something Korean speakers actually say or write, explain it:",
-  "- **Word**: the form it is usually written in, in Hangul (verbs and adjectives in their 다 form), and its " +
-    "part of speech",
-  "- **Meaning**: in plain English, under 60 words; mention the register (slang, formal, dated...) and any " +
-    "other meanings",
-  "- **Examples**: 3 natural example sentences that use it, each with an English translation",
-  "- **Origin**: where it comes from, under 50 words (hanja with their meanings, the source language of a " +
-    "loanword, what an abbreviation is short for, how the slang arose). If you are unsure of the origin, say so.",
-  "",
-  "Do not invent a meaning. If you don't recognise it as a real word or expression, say so plainly and stop.",
+// Ask AI: the context Gemini gets with your first message. The chat shows it as a message at the
+// top; your own text is put in the message box for you to edit and send.
+const DEFAULT_ASK_PROMPT = [
+  'I searched my Korean–English dictionary for "{query}" (the search results are in the page you can see).',
+  "Answer the message I send next about it. If I am asking about a Korean word or phrase, explain it: its " +
+    "meaning in plain English (mention the register: slang, formal, dated...), 2-3 natural example sentences " +
+    "with English translations, and where it comes from if you know. Do not invent a meaning: if you don't " +
+    "recognise it as a real word or expression, say so plainly.",
 ].join("\n");
-
-const defineHint = (query) => (isLatinQuery(query) ? " It may also be Korean typed in romanisation." : "");
 
 /** Fills {query} and {hint}; a custom prompt without {query} gets the text added at the end. */
 function fillPrompt(template, query, hint) {
@@ -78,17 +67,17 @@ function fillPrompt(template, query, hint) {
 }
 
 const SPELL_PROMPT = (query) => fillPrompt(settings.spellPrompt.trim() || DEFAULT_SPELL_PROMPT, query, spellHint(query));
-const DEFINE_PROMPT = (query) => fillPrompt(settings.definePrompt.trim() || DEFAULT_DEFINE_PROMPT, query, defineHint(query));
+const ASK_PROMPT = (query) => fillPrompt(settings.askPrompt.trim() || DEFAULT_ASK_PROMPT, query, "");
 
 const ASK_MODES = {
   spell: { label: (q) => `Spellcheck ${q}`, prompt: SPELL_PROMPT },
-  define: { label: (q) => `Define ${q}`, prompt: DEFINE_PROMPT },
+  ask: { label: (q) => `Ask AI ${q}`, prompt: ASK_PROMPT },
 };
 
 // Settings -> Gemini prompts: each textarea shows the prompt in use; saving the default text stores "".
 {
   const dialog = $("#prompts");
-  const defaults = { chatPrompt: DEFAULT_CHAT_PROMPT, spellPrompt: DEFAULT_SPELL_PROMPT, definePrompt: DEFAULT_DEFINE_PROMPT };
+  const defaults = { chatPrompt: DEFAULT_CHAT_PROMPT, spellPrompt: DEFAULT_SPELL_PROMPT, askPrompt: DEFAULT_ASK_PROMPT };
   const sections = [...dialog.querySelectorAll("[data-prompt]")];
   for (const sec of sections) {
     const name = sec.dataset.prompt;
@@ -151,9 +140,10 @@ const chatUI = (() => {
   }
 
   // ---------------------------------------------------------------- DOM
-  // Icons: list (history) and speech bubble with + (new chat) as in Smarter Subtitles; an
-  // open book for "back to the dictionary" (not an x: the chat is kept, not closed).
-  const ICON_BACK = "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z";
+  // Icons: a back arrow ("back to the dictionary": the chat is kept, not closed), a plus (new chat) and
+  // a list (history). No dictionary bar here: the message box is always shown, and these three
+  // buttons sit at the bottom under it, where the dictionary's search bar is.
+  const ICON_BACK = "M19 12H5M12 19l-7-7 7-7";
   const ICON_HISTORY = "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01";
   const ICON_NEW = "M12 5v14M5 12h14"; // plus
   const icon = (d) => {
@@ -161,42 +151,14 @@ const chatUI = (() => {
     span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
     return span;
   };
-  const barBtn = (cls, label, d, text, onclick) =>
-    el("button", { type: "button", class: "cb " + cls, "aria-label": label, title: label, onclick }, icon(d), text ? el("span", null, text) : null);
+  const barBtn = (cls, label, d, onclick) =>
+    el("button", { type: "button", class: "cb " + cls, "aria-label": label, title: label, onclick }, icon(d));
 
   const titleEl = el("div", { class: "chat-title" }); // what the chat is about (above the messages)
-  const backBtn = el("button", { type: "button", class: "icon-btn cb-back", "aria-label": "Back to the dictionary", title: "Back to the dictionary", onclick: () => close() });
-  backBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON_BACK}"/></svg>`;
-  // On phones the gear, history, new chat and Stop buttons float in a column (CSS .fab, --i = place).
-  const historyBtn = barBtn("cb-history fab", "Conversation history", ICON_HISTORY, "", () => toggleHistory());
-  const newBtn = barBtn("cb-new fab", "New chat", ICON_NEW, "", () => newChat());
-  const stopBtn = barBtn("cb-stop fab", "Stop", "M7 7h10v10H7z", "", () => stopper?.abort());
-  historyBtn.style.setProperty("--i", "1");
-  newBtn.style.setProperty("--i", "2");
-  stopBtn.style.setProperty("--i", "3");
-  // Same look, size and order as the dictionary's search bar: gear (opens the same dialog, with
-  // "Chat instructions"), home, 사전, the history / new chat buttons where the search box is, and
-  // the book where the ✦ button is.
-  // Phones: the box where the search box is. Tapping it moves the bar to the top and opens the
-  // message box (see startTyping); once the keyboard closes it shows what you typed.
-  const ask = el("input", { type: "text", class: "chat-ask", placeholder: "Ask Gemini", readonly: "", autocomplete: "off", "aria-label": "Ask Gemini" });
-  const homeLink = $(".home-link").cloneNode(true);
-  const gearBtn = $("#settings-btn").cloneNode(true);
-  gearBtn.removeAttribute("id");
-  gearBtn.classList.add("fab");
-  gearBtn.addEventListener("click", () => $("#settings-btn").click());
-  const bar = el(
-    "div",
-    { class: "chat-bar" },
-    gearBtn,
-    homeLink,
-    el("span", { class: "chat-brand", lang: "ko", "aria-hidden": "true" }, "사전"),
-    historyBtn,
-    newBtn,
-    stopBtn,
-    ask,
-    backBtn
-  );
+  const backBtn = barBtn("cb-back", "Back to the dictionary", ICON_BACK, () => close());
+  const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, () => toggleHistory());
+  const newBtn = barBtn("cb-new", "New chat", ICON_NEW, () => newChat());
+  const bar = el("div", { class: "chat-bar" }, backBtn, newBtn, historyBtn);
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
   const historyEl = el("div", { class: "chat-history", hidden: true });
   const field = el("textarea", {
@@ -215,10 +177,6 @@ const chatUI = (() => {
   sendBtn.addEventListener("pointerdown", (e) => e.preventDefault());
   const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, form, bar);
   document.body.append(panel);
-  // The ✦ button in the search bar opens the chat (and the chat bar's book button, in the same place, returns).
-  const chatBtn = $("#chat-btn");
-  chatBtn.addEventListener("pointerdown", () => loadAI().catch(() => {}));
-  chatBtn.addEventListener("click", () => open());
 
   const finePointer = matchMedia("(pointer: fine)");
   field.addEventListener("keydown", (e) => {
@@ -239,66 +197,7 @@ const chatUI = (() => {
     field.style.height = Math.min(want, MAX_FIELD) + "px";
     field.style.overflowY = want > MAX_FIELD ? "auto" : "hidden";
   };
-  field.addEventListener("input", () => {
-    grow();
-    ask.value = field.value;
-  });
-
-  // ---------------------------------------------------------------- typing on phones
-  // The bar behaves as the dictionary's does: tapping its box moves it to the top (with the
-  // bottom-bar setting) and shows the message box, focused. When the keyboard closes the bar
-  // goes back down, the box hides, and the bar's box holds the text.
-  const phone = matchMedia("(max-width: 640px)");
-  let typingFull = 0; // viewport height without the keyboard
-  let kbOpen = false;
-  let endTimer = null;
-
-  function startTyping() {
-    if (!phone.matches || panel.classList.contains("typing")) return;
-    if (!historyEl.hidden) showConversation();
-    clearTimeout(endTimer);
-    endTimer = null;
-    typingFull = vv ? vv.height : 0;
-    kbOpen = false;
-    panel.classList.add("typing");
-    grow();
-    field.focus();
-    scrollDown();
-  }
-  function endTyping() {
-    clearTimeout(endTimer);
-    endTimer = null;
-    if (!panel.classList.contains("typing")) return;
-    panel.classList.remove("typing");
-    ask.value = field.value;
-    scrollDown();
-  }
-  /** Focus left the message box: drop the bar once the keyboard has finished closing. */
-  function typingBlurred() {
-    if (document.activeElement === field || !panel.classList.contains("typing")) return;
-    if (vv && vv.height < typingFull - 8) {
-      clearTimeout(endTimer);
-      endTimer = setTimeout(endTyping, BAR_WAIT_MS);
-    } else endTyping();
-  }
-  ask.addEventListener("focus", startTyping);
-  ask.addEventListener("click", startTyping);
-  field.addEventListener("blur", () => setTimeout(typingBlurred, 0));
-  if (vv) {
-    vv.addEventListener("resize", () => {
-      if (!panel.classList.contains("typing")) return;
-      if (endTimer) {
-        if (vv.height >= typingFull - 8) endTyping(); // keyboard gone: move now
-        return;
-      }
-      if (vv.height > typingFull) typingFull = vv.height;
-      if (vv.height < typingFull - KEYBOARD_MIN) kbOpen = true;
-      else if (kbOpen && vv.height > typingFull - KEYBOARD_MIN / 2) {
-        kbOpen = false;
-        field.blur(); // the keyboard was dismissed without a blur (Android)
-      }
-    });
-  }
+  field.addEventListener("input", grow);
 
   // ---------------------------------------------------------------- rendering
   const HANGUL = /[\uac00-\ud7a3]+/g;
@@ -347,6 +246,17 @@ const chatUI = (() => {
     return out;
   }
 
+  /** The context prompt that goes to Gemini with the first message, shown as a message of its own. */
+  function preambleBubble(conv) {
+    if (!conv.preamble) return null;
+    return el(
+      "div",
+      { class: "chat-msg context" },
+      el("small", null, "Sent to Gemini with your first message"),
+      el("details", null, el("summary", null, conv.preamble.label), el("p", null, conv.preamble.text))
+    );
+  }
+
   function bubble(message) {
     const node = el("div", { class: "chat-msg " + (message.role === "user" ? "user" : "model") });
     paint(node, message);
@@ -393,6 +303,7 @@ const chatUI = (() => {
       const kind = kindOf(current.ctx);
       setChildren(
         log,
+        preambleBubble(current),
         el("p", { class: "chat-empty" }, kind === "home" ? "Ask anything about Korean." : `Ask about ${current.ctx.label}.`),
         el(
           "div",
@@ -401,7 +312,7 @@ const chatUI = (() => {
         )
       );
     } else {
-      setChildren(log, current.messages.map(bubble));
+      setChildren(log, preambleBubble(current), current.messages.map(bubble));
     }
     scrollDown();
   }
@@ -482,13 +393,23 @@ const chatUI = (() => {
   let pendingHref = null;
   let pushed = false;
 
-  /** An Ask AI row: a new chat about the page underneath, opened with the mode's prompt. */
+  /** Quick buttons. "spell": a new chat about the page underneath, opened with the prompt, sent at
+      once. "ask": the same chat, but nothing is sent: your text is put in the message box and the
+      context prompt shows as the first message in the chat (it is sent along with your message). */
   function askAbout(mode, query) {
     if (busy) return;
     const ctx = pageContext();
     const { label, prompt } = ASK_MODES[mode];
     if (panel.hidden) open();
     current = freshChat(ctx);
+    if (mode === "ask") {
+      if (query) current.preamble = { label: label(query), text: prompt(query) };
+      showConversation();
+      field.value = query;
+      grow();
+      field.focus();
+      return;
+    }
     showConversation();
     send(prompt(query), label(query));
   }
@@ -497,8 +418,7 @@ const chatUI = (() => {
     if (busy) return;
     current = freshChat(pageContext());
     showConversation();
-    if (phone.matches) startTyping();
-    else field.focus();
+    field.focus();
   }
 
   function open() {
@@ -527,7 +447,6 @@ const chatUI = (() => {
   function hide() {
     panel.hidden = true;
     pushed = false;
-    endTyping();
     document.body.classList.remove("chat-open");
     if (pendingHref) {
       const href = pendingHref;
@@ -567,10 +486,9 @@ const chatUI = (() => {
     if (!current.messages.length) current.title = shown.length > 48 ? shown.slice(0, 47) + "…" : shown;
     current.messages.push({ role: "user", text, ...(label ? { label } : {}) });
     field.value = "";
-    ask.value = "";
     grow();
     persist();
-    if (current.messages.length === 1) log.replaceChildren();
+    if (current.messages.length === 1) setChildren(log, preambleBubble(current));
     log.append(bubble(current.messages.at(-1)));
     scrollDown();
     await reply();
@@ -605,6 +523,8 @@ const chatUI = (() => {
       }
       setChildren(node, thinking("Asking Gemini…"));
       const history = conv.messages.map((m) => ({ role: m.role, text: m.text }));
+      // The context prompt rides along with the first message.
+      if (conv.preamble && history[0]) history[0].text = conv.preamble.text + "\n\n" + history[0].text;
       const { text, stopped } = await ai.chatStream(
         history,
         conv.ctx.text,

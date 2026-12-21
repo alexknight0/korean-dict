@@ -19,15 +19,14 @@
         <button id="version" type="button" class="version" data-state="checking" aria-label="Checking for updates…" title="Checking for updates…"><i></i><span></span></button>
         <input
           id="q"
-          type="search"
-          placeholder="Search"
+          type="text"
+          placeholder="Search / Ask Gemini"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
           enterkeyhint="search"
-          aria-label="Search"
+          aria-label="Search or ask Gemini"
         />
-        <button id="chat-btn" type="button" class="icon-btn" aria-label="Chat with Gemini" title="Chat with Gemini"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.3 6.9 6.9 2.3-6.9 2.3L12 20.9l-2.3-6.9-6.9-2.3 6.9-2.3z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
       </form>
     </header>
 
@@ -51,7 +50,7 @@
         <div class="setting">
           <span>
             <b>Gemini prompts</b>
-            <small>What Gemini is told in the chat, "Spellcheck" and "Define". Change the tone, the level, the language it explains in.</small>
+            <small>What Gemini is told in the chat, "Spellcheck" and "Ask AI". Change the tone, the level, the language it explains in.</small>
             <button type="button" id="open-prompts" class="btn-small">Edit prompts…</button>
           </span>
         </div>
@@ -78,11 +77,11 @@
             <button type="button" class="link reset-prompt">Reset to default</button>
           </span>
         </div>
-        <div class="setting prompt-setting" data-prompt="definePrompt">
+        <div class="setting prompt-setting" data-prompt="askPrompt">
           <span>
-            <b>Define</b>
-            <small>Sent when you tap "Define". <code>{query}</code> is what you searched; <code>{hint}</code> adds a note when it looks like romanised Korean.</small>
-            <textarea rows="10" spellcheck="false" aria-label="Define prompt"></textarea>
+            <b>Ask AI</b>
+            <small>The context Gemini gets when you tap "Ask AI". It shows as the first message of the chat; your text is put in the message box for you to send. <code>{query}</code> is what you searched.</small>
+            <textarea rows="8" spellcheck="false" aria-label="Ask AI prompt"></textarea>
             <button type="button" class="link reset-prompt">Reset to default</button>
           </span>
         </div>
@@ -104,19 +103,17 @@
           (<a href="https://www.unicode.org/license.txt" rel="noopener">Unicode License</a>).
         </p>
       </details>
-      <div id="gap-bar" aria-label="Shortcuts">
-        <a class="ai-chip hist-chip" href="#history">Full history</a>
-      </div>
+      <div id="gap-bar" aria-hidden="true"></div>
       <section id="results" aria-live="polite"></section>
       <article id="entry" hidden></article>
       <p id="status" hidden></p>
     </main>
 
 
-    <div id="quick-bar" hidden>
-      <button id="clear-input" type="button" aria-label="Clear the search box">Clear</button>
+    <div id="quick-bar">
       <button type="button" class="q-ai" data-mode="spell">✦ Spellcheck</button>
-      <button type="button" class="q-ai" data-mode="define">✦ Ask AI</button>
+      <button type="button" class="q-ai" data-mode="ask">✦ Ask AI</button>
+      <button id="clear-input" type="button" aria-label="Clear the search box">Clear</button>
     </div>
     <script src="version.js"></script>
     <script src="deinflect.js"></script>

@@ -119,6 +119,7 @@ def main():
         page.reload()
         page.wait_for_selector("#settings-btn")
         assert page.locator("header").bounding_box()["y"] == 0  # default: top
+        assert page.get_attribute("#q", "placeholder") == "Search / Ask Gemini"
         page.fill("#q", "먹")
         page.wait_for_selector("#results ul.results li a")
         y0 = page.locator("#results ul.results li").first.bounding_box()["y"]
@@ -132,29 +133,53 @@ def main():
         page.click("#settings .btn")
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box  # now at the bottom
+        # The room the bar takes at the top is kept while it is at the bottom, so nothing moves when it
+        # goes up to type or comes back down (settings gear sits in that room).
+        li = lambda: page.locator("#results ul.results li").first.bounding_box()["y"]
+        page.goto(base + "#q=먹")
+        page.wait_for_selector("#results ul.results li a")
+        page.wait_for_timeout(300)
+        y_rest = li()
+        gear = page.locator("#settings-btn").bounding_box()
+        assert gear["y"] < 70 and gear["y"] + gear["height"] < y_rest, (gear, y_rest)  # gear in the top room
         page.focus("#q")
-        page.wait_for_timeout(100)
+        page.wait_for_timeout(150)
         assert page.locator("header").bounding_box()["y"] < 5  # top while typing
-        # while typing: Clear, Spellcheck and Define float at the bottom (just above the keyboard)
+        assert abs(li() - y_rest) < 1.5, ("list moved when the bar went up", y_rest, li())
+        assert page.locator("#settings-btn").is_hidden()
+        # while typing: Spellcheck, Ask AI and Clear float at the bottom (just above the keyboard)
         quick = page.locator("#quick-bar")
         assert quick.is_visible()
-        assert quick.locator("button:visible").all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Ask AI"]
+        assert quick.locator("button:visible").all_text_contents() == ["✦ Spellcheck", "✦ Ask AI", "Clear"]
         qb = quick.bounding_box()
         assert abs(qb["y"] + qb["height"] - 834) < 2, qb
         page.keyboard.press("Enter")  # blur: bar drops to the bottom
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(300)
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2, box
-        # not typing: the same buttons sit just above the search bar, clear of the gear on the left
+        assert abs(li() - y_rest) < 1.5, ("list moved when the bar came down", y_rest, li())
+        # not typing: the same buttons sit just above the search bar
         qb = quick.bounding_box()
         assert quick.is_visible() and qb["y"] + qb["height"] < box["y"], (qb, box)
-        gear = page.locator("#settings-btn").bounding_box()
-        assert gear["x"] + gear["width"] < qb["x"], (gear, qb)
+        # the recent list and the history page keep the room too
+        page.evaluate("localStorage.setItem('recent', JSON.stringify([['먹다','먹다','eat']]))")
+        page.goto(base + "#")
+        page.reload()
+        page.wait_for_selector("#results ul.results li")
+        page.wait_for_timeout(300)
+        y_home = li()
+        page.focus("#q")
+        page.wait_for_timeout(150)
+        assert abs(li() - y_home) < 1.5, ("recent list moved", y_home, li())
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(300)
         page.screenshot(path="/tmp/korean-dict-quick-bar.png")
+        page.goto(base + "#q=먹")
+        page.wait_for_selector("#results ul.results li a")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
         quick.locator(".q-ai >> nth=1").click()
-        page.wait_for_selector("#chat:not([hidden])")  # the define button opened a chat
-        assert "Define" in page.inner_text(".chat-msg.user")
+        page.wait_for_selector("#chat:not([hidden])")  # Ask AI opened the chat, with the text in its box
+        assert page.input_value(".chat-input") == "먹"
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
         page.unroute("https://www.gstatic.com/**")
@@ -191,12 +216,13 @@ def main():
         page.keyboard.press("Enter")
         page.click("#results ul.results li a >> nth=0")
         page.wait_for_selector("#entry h1")
-        assert not page.evaluate("document.body.classList.contains('keep-gap')")  # entry page: no gap
-        assert quick.is_hidden()  # and no quick buttons
+        assert page.evaluate("document.body.classList.contains('keep-gap')")  # the room at the top is kept on entry pages too
+        assert quick.locator("button:visible").all_text_contents() == ["✦ Ask AI"]  # entry page: just Ask AI
         assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-settings')).bottomBar") is True
         print("5/5 bar top by default; bottom-bar setting: quick buttons above the keyboard / the bar, bar drop timing")
 
         browser.close()
+    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all ok")
 

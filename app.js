@@ -77,9 +77,9 @@ const hasPos = (pos) => pos && pos !== "품사 없음" && pos !== "품사없음"
 // bottomBar, off by default: on phones, the search bar rests at the bottom of the
 // screen (see updateBar). Alex relies on it; most people won't want it.
 const SETTINGS_KEY = "korean-dict-settings";
-// chatPrompt / spellPrompt / definePrompt: the Gemini prompts (Settings -> Gemini prompts);
+// chatPrompt / spellPrompt / askPrompt: the Gemini prompts (Settings -> Gemini prompts);
 // "" = the default in chat.js (DEFAULT_CHAT_PROMPT, DEFAULT_SPELL_PROMPT, DEFAULT_DEFINE_PROMPT).
-const DEFAULT_SETTINGS = { koreanOnly: false, bottomBar: false, chatPrompt: "", spellPrompt: "", definePrompt: "" };
+const DEFAULT_SETTINGS = { koreanOnly: false, bottomBar: false, chatPrompt: "", spellPrompt: "", askPrompt: "" };
 
 function loadSettings() {
   try {
@@ -258,7 +258,6 @@ function showList(...nodes) {
   $("#credit").hidden = true; // attribution only on entry pages
   setChildren(resultsEl, ...nodes);
   delete resultsEl.dataset.query; // search() sets it again for a list of search results
-  $("#gap-bar").classList.remove("has-history");
   syncQuick();
 }
 
@@ -277,19 +276,13 @@ function showHome() {
   if (list.length) {
     const row = ([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k));
     showList(
-      el("h2", null, "Recent", el("span", { class: "h2-actions" },
-        el("a", { class: "link", href: "#history" }, "Full history"),
-        el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear"))),
+      el("h2", null, "Recent", el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear")),
       el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
-    // The strip the bottom bar leaves at the top holds a Full history button.
-    setHistoryChip();
-    if (document.activeElement !== input) keepGap();
   } else {
     // Nothing to show: dim the page so attention goes to the search bar.
     showList(el("p", { class: "hint empty-recent" }, "Recent searches will display here"));
     document.body.classList.add("idle");
-    document.body.classList.remove("keep-gap");
   }
 }
 
@@ -305,10 +298,8 @@ function showHistory(filter = "") {
   const all = recent();
   const q = filter.trim().toLowerCase();
   const list = q ? all.filter(([k, d, g]) => [k, d, g].some((t) => (t || "").toLowerCase().includes(q))) : all;
-  setHistoryChip();
   if (!list.length) {
     showList(el("p", { class: "hint" }, all.length ? `Nothing in your history matches ‘${filter.trim()}’.` : "No history yet. ", all.length ? null : el("a", { href: "#" }, "Back to search")));
-    setHistoryChip();
     return;
   }
   const ul = el("ul", { class: "results" });
@@ -330,18 +321,6 @@ function showHistory(filter = "") {
     ul,
     more
   );
-  setHistoryChip();
-}
-
-/** The strip's button: "Full history" on the recent list, "Back to search" on the history page. */
-function setHistoryChip() {
-  const bar = $("#gap-bar");
-  const chip = bar.querySelector(".hist-chip");
-  const inHistory = document.body.classList.contains("history-mode");
-  chip.textContent = inHistory ? "Back to search" : "Full history";
-  chip.setAttribute("href", inHistory ? "#" : "#history");
-  bar.classList.add("has-history"); // showList clears it
-  if (document.activeElement !== input) keepGap();
 }
 
 /** Leaving the history page: normal search box again. */
@@ -434,7 +413,7 @@ async function search(q) {
     if (isLatin) {
       const rows = await Dict.english(query, !showOd());
       if (token !== searchToken) return;
-      showResults(query, rows.length ? englishList(rows) : el("p", { class: "hint" }, "No results."));
+      showResults(query, ...(rows.length ? [el("h2", null, "Korean translations"), englishList(rows)] : [el("p", { class: "hint" }, "No results.")]));
       return;
     }
 
@@ -466,20 +445,19 @@ async function search(q) {
       parts.push(el("h2", null, "Headwords")); // always labelled: the Ask AI section follows
       parts.push(el("ul", { class: "results" }, [...exact, ...rest].map((r) => resultItem(r[0], r[1], r[2], r[3]))));
     }
-    if (!parts.length) {
-      parts.push(el("p", { class: "hint" }, "No results."));
-      showResults(query, ...parts);
-      // Nothing found: try spellings with a similar-sounding letter changed (ㄷ/ㅌ, ㅗ/ㅓ...).
-      if (hangul) {
-        const sim = (await Dict.similar(key)).filter((s) => shownRow(s.row));
-        if (token !== searchToken || !sim.length) return;
-        sim.sort((a, b) => a.dist - b.dist || (b.row[3] ? 1 : 0) - (a.row[3] ? 1 : 0)); // closer spellings first, then learner words
-        const list = el("div", null, el("h2", null, "Did you mean"), el("ul", { class: "results" }, sim.slice(0, 8).map(({ row: r }) => resultItem(r[0], r[1], r[2], r[3]))));
-        resultsEl.querySelector(".hint").after(list);
-        return;
-      }
-    }
+    if (!parts.length) parts.push(el("p", { class: "hint" }, "No results."));
     showResults(query, ...parts);
+    // "Did you mean": spellings with a similar-sounding letter changed (ㄷ/ㅌ, ㅗ/ㅓ...), always
+    // under the headwords. Loaded after the list is shown, and only once typing has paused.
+    if (hangul && Array.from(key).length >= 2) {
+      const have = new Set([...shown, ...baseRows.map((b) => b.row[0])]);
+      await new Promise((r) => setTimeout(r, 350));
+      if (token !== searchToken) return;
+      const sim = (await Dict.similar(key)).filter((x) => shownRow(x.row) && !have.has(x.row[0]));
+      if (token !== searchToken || !sim.length) return;
+      sim.sort((x, y) => x.dist - y.dist || (y.row[3] ? 1 : 0) - (x.row[3] ? 1 : 0)); // closer spellings first, then learner words
+      resultsEl.append(el("div", { class: "did-you-mean" }, el("h2", null, "Did you mean"), el("ul", { class: "results" }, sim.slice(0, 8).map(({ row: r }) => resultItem(r[0], r[1], r[2], r[3])))));
+    }
   } catch (err) {
     if (token === searchToken) showList(el("p", { class: "error" }, "Failed to load: " + err.message));
   }
@@ -1133,7 +1111,6 @@ function route() {
   // opened directly, e.g. after a reload or Update, so tapping the box moves nothing);
   // other pages start at the top anyway.
   if (hash !== "history") leaveHistoryMode();
-  if (params.has("w") || params.has("h") || params.has("q")) document.body.classList.remove("keep-gap"); // only the recent list keeps the gap
   if (hash === "history") {
     if (!document.body.classList.contains("history-mode")) input.value = "";
     showHistory(input.value);
@@ -1148,7 +1125,7 @@ function route() {
     const q = params.get("q");
     if (input.value !== q) input.value = q;
     document.title = "사전";
-    search(q); // shows #results synchronously, so keepGap can check it
+    search(q);
   } else {
     input.value = "";
     document.title = "사전";
@@ -1199,9 +1176,10 @@ function submitSearch() {
   const q = input.value;
   lastSubmit = { q, t: Date.now() };
   goSearch();
+  const at = location.href;
   input.blur();
   setTimeout(() => {
-    if (input.value === q) return;
+    if (input.value === q || location.href !== at) return; // (left the page meanwhile: leave the box alone)
     clearTimeout(debounce);
     input.value = q;
     goSearch();
@@ -1233,32 +1211,32 @@ $("#home").addEventListener("click", () => {
 
 // Setting "Search bar at the bottom" (body.bottom-bar, phones only): the bar sits at the
 // bottom and moves to the top (CSS body.searching) while the search box is focused,
-// i.e. while typing. When it drops back down over a results list, body.keep-gap keeps
-// the room it took at the top, so the list doesn't jump up (Alex found the jump
-// jarring); the gap goes when the page changes or the box is focused again.
+// i.e. while typing. The room it takes at the top is always kept while it is at the bottom
+// (body.keep-gap, holding the settings button), so nothing jumps when it moves up to type
+// (Alex: "I've said this like 50 times").
 function moveBar() {
   clearTimeout(barTimer);
   barTimer = null;
   const body = document.body;
   const searching = document.activeElement === input;
-  if (body.classList.contains("searching") && !searching) keepGap();
-  if (searching) body.classList.remove("keep-gap");
   body.classList.toggle("searching", searching);
+  if (searching) body.classList.remove("keep-gap");
+  else keepGap();
 }
 
-/** Bottom bar over a results list: keep the room the top bar takes (see updateBar). */
+/** With the bottom bar, the room the bar takes at the top is always kept (holding the settings
+    button), so the page doesn't jump when the bar moves up to type. Measured as if the bar were at
+    the top: the class change and measurement happen in one task, so nothing is painted in between. */
 function keepGap() {
-  if (!settings.bottomBar || resultsEl.hidden || !$("#gap-bar").classList.contains("has-history")) return;
   const body = document.body;
-  // The height the bar has at the top. If it is at the bottom now (e.g. a results page
-  // opened by a reload or the Update button), measure it as if at the top: the class
-  // change and measurement happen in one task, so nothing is painted in between.
-  const atBottom = !body.classList.contains("searching");
-  if (atBottom) body.classList.add("searching");
+  if (!settings.bottomBar) return body.classList.remove("keep-gap");
+  if (body.classList.contains("searching")) return; // the bar is up there now
+  body.classList.add("searching");
   body.style.setProperty("--bar-h", $("header").offsetHeight + "px");
-  if (atBottom) body.classList.remove("searching");
+  body.classList.remove("searching");
   body.classList.add("keep-gap");
 }
+window.addEventListener("resize", () => document.activeElement !== input && keepGap());
 
 // The on-screen keyboard, seen through the visual viewport: it shrinks when the
 // keyboard opens and grows back when it closes.
@@ -1290,21 +1268,40 @@ input.addEventListener("blur", () => setTimeout(updateBar, 0));
 // interactive-widget=resizes-content), and sit above the search bar over a search list when
 // the keyboard is closed. Pressing one keeps focus, so the keyboard stays open for Clear.
 const quickBar = $("#quick-bar");
+const quickSpell = quickBar.querySelector('[data-mode="spell"]');
+const quickAsk = quickBar.querySelector('[data-mode="ask"]');
+const quickClear = $("#clear-input");
+
+/** Does the text read like a message to an AI (a question or a few words) more than a dictionary
+    lookup? Then the Ask AI button gets an outline. */
+function looksLikePrompt(text) {
+  const t = text.trim();
+  if (!t) return false;
+  const words = t.split(/\s+/);
+  if (/[?？]$/.test(t) && words.length >= 2) return true;
+  if (words.length >= 4) return true;
+  if (words.length >= 3 && /^(what|how|why|when|where|who|which|can|could|should|is|are|do|does|did|explain|translate|tell|give|show|difference|meaning)\b/i.test(t)) return true;
+  return words.length >= 3 && /[\uac00-\ud7a3]/.test(t) && t.length >= 8; // a Korean sentence
+}
+
 function syncQuick() {
   const typing = document.activeElement === input;
-  const hasAI = !resultsEl.hidden && !!resultsEl.dataset.query;
-  const show = typing ? !!input.value.trim() : hasAI && !(typeof chatUI !== "undefined" && chatUI.isOpen);
-  quickBar.hidden = !show;
+  const text = input.value.trim();
+  const hasQuery = !!resultsEl.dataset.query && !resultsEl.hidden;
+  const chatOpen = typeof chatUI !== "undefined" && chatUI.isOpen;
+  // Ask AI always shows; Spellcheck needs something to check, Clear something to clear.
+  quickBar.hidden = chatOpen;
+  quickSpell.hidden = !(typing ? !!text : hasQuery);
+  quickClear.hidden = !input.value || !(typing || hasQuery);
   quickBar.classList.toggle("above-bar", !typing && settings.bottomBar);
-  // Nothing to clear when the box is empty (not typing: the box shows the search).
-  $("#clear-input").hidden = !input.value;
+  quickAsk.classList.toggle("prompt-like", looksLikePrompt(input.value));
 }
 input.addEventListener("focus", syncQuick);
 input.addEventListener("input", syncQuick);
 input.addEventListener("blur", () => setTimeout(syncQuick, 0));
 quickBar.addEventListener("pointerdown", (e) => e.preventDefault());
 quickBar.addEventListener("mousedown", (e) => e.preventDefault());
-$("#clear-input").addEventListener("click", () => {
+quickClear.addEventListener("click", () => {
   input.value = "";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.focus();
@@ -1315,8 +1312,8 @@ for (const btn of quickBar.querySelectorAll(".q-ai")) {
   btn.addEventListener("click", () => {
     const typing = document.activeElement === input;
     const query = (typing ? input.value : resultsEl.dataset.query || input.value).trim();
-    if (!query) return;
     if (typing) input.blur();
+    if (!query && btn.dataset.mode !== "ask") return;
     askAI(query, btn.dataset.mode);
   });
 }
@@ -1374,13 +1371,12 @@ function setKoreanOnly(on) {
 const bottomBarBox = $("#set-bottom-bar");
 const applyBottomBar = () => document.body.classList.toggle("bottom-bar", settings.bottomBar);
 applyBottomBar();
+keepGap();
+window.addEventListener("load", () => document.activeElement !== input && keepGap());
 bottomBarBox.addEventListener("change", () => {
   saveSetting("bottomBar", bottomBarBox.checked);
-  document.body.classList.remove("keep-gap");
-  // Turning it on over a results list moves the bar down now: keep its room at the top
-  // too, as when typing ends (measured while the bar is still at the top).
-  if (settings.bottomBar && document.activeElement !== input) keepGap();
   applyBottomBar();
+  if (document.activeElement !== input) keepGap();
 });
 
 $("#settings-btn").addEventListener("click", () => {

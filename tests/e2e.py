@@ -283,6 +283,7 @@ def main():
         page.screenshot(path="/tmp/korean-dict-entry.png", full_page=False)
         browser.close()
 
+    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all passed")
 

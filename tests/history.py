@@ -42,21 +42,20 @@ def main():
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: m.type == "error" and errors.append(m.text))
 
-        # 1. Fresh open: the strip at the top is there, with the Full history button.
+        # 1. Fresh open: the room at the top is kept (the settings button sits in it); no Full history button.
         page.goto(base)
         page.wait_for_selector("#results ul.results li")
         assert page.locator("#results ul.results li").count() == 50
         assert page.evaluate("document.body.classList.contains('keep-gap')")
-        chip = page.locator("#gap-bar .hist-chip")
-        assert chip.is_visible(), "Full history button missing in the strip"
+        assert page.locator(".hist-chip, #chat-btn").count() == 0
+        assert page.locator("#results h2 a[href='#history']").count() == 0
         top = page.locator("#results h2").bounding_box()["y"]
-        assert top > 40, top  # list starts below the strip
+        assert top > 40, top  # list starts below the room kept for the bar
         page.screenshot(path="/tmp/korean-dict-history-home.png")
-        print("1/4 fresh open: strip with Full history button")
+        print("1/4 fresh open: room at the top, no Full history button")
 
-        # 2. The button opens the history: 100 rows, then the rest; removing a row drops it everywhere.
-        chip.click()
-        page.wait_for_function("location.hash === '#history'")
+        # 2. The history page (by URL only now): 100 rows, then the rest; removing a row drops it everywhere.
+        page.goto(base + "#history")
         page.wait_for_selector("#results ul.results li")
         assert page.locator("#results ul.results li").count() == 100
         page.click(".show-more")
@@ -66,8 +65,7 @@ def main():
         assert page.locator("#results ul.results li").count() == 119
         assert len(json.loads(page.evaluate("localStorage.recent"))) == 119
         page.screenshot(path="/tmp/korean-dict-history.png")
-        # The strip's button now goes back; the box searches the history.
-        assert page.locator("#gap-bar .hist-chip").inner_text() == "Back to search"
+        # The box searches the history.
         assert page.get_attribute("#q", "placeholder") == "Search history"
         page.fill("#q", "단어11")
         page.wait_for_function("document.querySelectorAll('#results ul.results li').length === 11")  # 단어11, 단어110..단어119
@@ -75,37 +73,31 @@ def main():
         assert page.locator("#results .hw").all_inner_texts()[0] == "단어11"
         page.fill("#q", "zzzz")
         page.wait_for_selector("#results .hint")
-        page.keyboard.press("Enter")  # blur: the bar drops, the strip shows
-        page.wait_for_timeout(400)
-        page.click("#gap-bar .hist-chip")
+        page.keyboard.press("Enter")
+        page.goto(base + "#")
         page.wait_for_function("location.hash === '' || location.hash === '#'")
-        assert page.get_attribute("#q", "placeholder") != "Search history"
+        assert page.get_attribute("#q", "placeholder") == "Search / Ask Gemini"
         assert page.input_value("#q") == ""
         page.go_back()
         page.wait_for_function("location.hash === '#history'")
         page.wait_for_selector("#results ul.results li")
-        print("2/4 history page: paging, remove")
+        print("2/4 history page: paging, remove, filter")
 
         # 3. Back to recent; Clear empties recent and the full history.
-        page.go_back()
-        page.wait_for_selector("#results h2")
-        assert page.locator("#results ul.results li").count() == 50
+        page.goto(base + "#")
+        page.wait_for_function("document.querySelectorAll('#results ul.results li').length === 50")
         page.click("#results h2 button.link")
         page.wait_for_selector(".empty-recent")
         assert page.evaluate("localStorage.getItem('recent')") is None
         print("3/4 Clear removes the full history too")
 
-        # 3b. A short history (under 50) still has the button at the top.
-        page.evaluate("localStorage.setItem('recent', JSON.stringify([['a','가','x'],['b','나','y']]))")
-        page.goto(base + "#")
-        page.reload()
-        page.wait_for_selector("#results ul.results li")
-        assert page.locator("#gap-bar .hist-chip").is_visible()
-
         # 3c. No results: spellings with a similar letter are tried (ㅅ/ㅆ, 받침).
         page.goto(base + "#q=먹엇다")
         page.wait_for_selector("#results h2 >> text=Did you mean", timeout=15000)
         assert "먹다" in page.locator("#results .hw").all_inner_texts()
+        # ...and it shows under the headwords even when there are headwords.
+        page.goto(base + "#q=먹다다")
+        page.wait_for_function("document.querySelector('.did-you-mean .hw')", timeout=30000)
         # Two similar letters changed (ㅌ→ㄷ and ㄱ→ㅋ).
         page.goto(base + "#q=틀기다")
         page.wait_for_function("[...document.querySelectorAll('#results .hw')].some(n => n.textContent === '들키다')", timeout=30000)
@@ -131,6 +123,7 @@ def main():
         ctx.close()
         browser.close()
     errors = [e for e in errors if "404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
+    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all ok")
 
