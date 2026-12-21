@@ -203,10 +203,16 @@ def main():
         page.wait_for_function("location.hash.startsWith('#q=')")
         print("5/6 back closes, reopen resumes, Korean link searches")
 
-        # 6a. Settings -> Chat instructions: shows the default, a custom prompt reaches Gemini, reset restores.
+        # 6a. Settings -> Gemini prompts: shows the default, a custom prompt reaches Gemini, reset restores.
+        CHAT_BOX = "#prompts [data-prompt=chatPrompt] textarea"
+        SPELL_BOX = "#prompts [data-prompt=spellPrompt] textarea"
+        DEFINE_BOX = "#prompts [data-prompt=definePrompt] textarea"
         page.click("#settings-btn")
-        assert "Korean tutor" in page.input_value("#set-chat-prompt")
-        page.fill("#set-chat-prompt", "Answer only in pirate speak.")
+        page.click("#open-prompts")
+        assert "Korean tutor" in page.input_value(CHAT_BOX)
+        assert "{query}" in page.input_value(SPELL_BOX) and "{query}" in page.input_value(DEFINE_BOX)
+        page.fill(CHAT_BOX, "Answer only in pirate speak.")
+        page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         page.click("#chat-btn") if page.locator("#chat").is_hidden() else None
         page.click('[aria-label="New chat"]')
@@ -218,16 +224,43 @@ def main():
         assert system.startswith("Answer only in pirate speak.") and "currently looking at" in system, system[:200]
         page.reload()
         page.click("#settings-btn")
-        assert page.input_value("#set-chat-prompt") == "Answer only in pirate speak."
-        page.click("#reset-chat-prompt")
-        assert "Korean tutor" in page.input_value("#set-chat-prompt")
+        page.click("#open-prompts")
+        assert page.input_value(CHAT_BOX) == "Answer only in pirate speak."
+        page.click("#prompts [data-prompt=chatPrompt] .reset-prompt")
+        assert "Korean tutor" in page.input_value(CHAT_BOX)
         assert json.loads(page.evaluate("localStorage.getItem('korean-dict-settings')"))["chatPrompt"] == ""
+        # Spellcheck / Define prompts: custom text with {query} (and one without) reaches Gemini.
+        page.fill(SPELL_BOX, "Check {query} please {hint}")
+        page.fill(DEFINE_BOX, "Explain only")
         page.screenshot(path="/tmp/korean-dict-chat-settings.png")
         page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        page.goto(base + "#q=사랑")
+        page.wait_for_selector('#results .ai-options[data-query="사랑"]', state="attached")
+        n = len(calls)
+        page.evaluate("document.querySelector('#results .ai-spell .ask-ai').click()")
+        for _ in range(50):
+            if len(calls) > n:
+                break
+            page.wait_for_timeout(100)
+        assert len(calls) > n
+        sent = calls[-1][1]["contents"][0]["parts"][0]["text"]
+        assert sent.startswith("Check 사랑 please ") and "typed the word slightly wrong" in sent, sent
+        page.goto(base + "#q=사랑")
+        page.wait_for_selector('#results .ai-options[data-query="사랑"]', state="attached")
+        page.wait_for_function("!document.querySelector('#chat.busy')")
+        page.evaluate("document.querySelector('#results .ai-define .ask-ai').click()")
+        for _ in range(50):
+            if len(calls) > n + 1:
+                break
+            page.wait_for_timeout(100)
+        assert len(calls) > n + 1
+        sent = calls[-1][1]["contents"][0]["parts"][0]["text"]
+        assert sent == 'Explain only\n"사랑"', sent
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
         page.click("#chat-btn")
-        print("6a/6 custom chat instructions in Settings")
+        print("6a/6 custom Gemini prompts in Settings")
 
         # 6. Fallback to another model; bad key shows the key form; wide screen = side panel.
         page.goto(base + "#q=먹")

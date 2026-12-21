@@ -48,12 +48,42 @@
             <small>On phones, keeps the search bar at the bottom of the screen, within reach of your thumb. It moves to the top while you type.</small>
           </span>
         </label>
-        <div class="setting prompt-setting">
+        <div class="setting">
           <span>
-            <b>Chat instructions</b>
-            <small>What Gemini is told before every chat. Change the tone, the level, the language it explains in. The page you are looking at is always added after it.</small>
-            <textarea id="set-chat-prompt" rows="6" spellcheck="false" aria-label="Chat instructions"></textarea>
-            <button type="button" id="reset-chat-prompt" class="link">Reset to default</button>
+            <b>Gemini prompts</b>
+            <small>What Gemini is told in the chat, "Spellcheck" and "Define". Change the tone, the level, the language it explains in.</small>
+            <button type="button" id="open-prompts" class="btn-small">Edit prompts…</button>
+          </span>
+        </div>
+        <button class="btn">Done</button>
+      </form>
+    </dialog>
+
+    <dialog id="prompts" aria-labelledby="prompts-title">
+      <form method="dialog">
+        <h2 id="prompts-title">Gemini prompts</h2>
+        <div class="setting prompt-setting" data-prompt="chatPrompt">
+          <span>
+            <b>Chat</b>
+            <small>Told to Gemini before every chat. The page you are looking at is always added after it.</small>
+            <textarea rows="6" spellcheck="false" aria-label="Chat prompt"></textarea>
+            <button type="button" class="link reset-prompt">Reset to default</button>
+          </span>
+        </div>
+        <div class="setting prompt-setting" data-prompt="spellPrompt">
+          <span>
+            <b>Spellcheck</b>
+            <small>Sent when you tap "Spellcheck". <code>{query}</code> is what you searched; <code>{hint}</code> is a note chosen from how it looks (English, or Korean). Leave <code>{hint}</code> out to skip the note.</small>
+            <textarea rows="10" spellcheck="false" aria-label="Spellcheck prompt"></textarea>
+            <button type="button" class="link reset-prompt">Reset to default</button>
+          </span>
+        </div>
+        <div class="setting prompt-setting" data-prompt="definePrompt">
+          <span>
+            <b>Define</b>
+            <small>Sent when you tap "Define". <code>{query}</code> is what you searched; <code>{hint}</code> adds a note when it looks like romanised Korean.</small>
+            <textarea rows="10" spellcheck="false" aria-label="Define prompt"></textarea>
+            <button type="button" class="link reset-prompt">Reset to default</button>
           </span>
         </div>
         <button class="btn">Done</button>

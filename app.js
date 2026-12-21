@@ -17,7 +17,6 @@ const HISTORY_PAGE = 100; // rows per "Show more" on the full history page
 const WORD_TYPE = { 고: "native", 한: "Sino-Korean", 외: "loanword", 혼: "hybrid" };
 const LEVEL = { 초: "Beginner", 중: "Intermediate", 고: "Advanced" };
 const OPENDICT_SENSE = "https://opendict.korean.go.kr/dictionary/view?sense_no=";
-const KR_NAME = "Basic Korean Dictionary";
 const OD_NAME = "Urimalsaem";
 
 // English labels for Korean terms that come from the data. Unknown terms are
@@ -77,8 +76,9 @@ const hasPos = (pos) => pos && pos !== "품사 없음" && pos !== "품사없음"
 // bottomBar, off by default: on phones, the search bar rests at the bottom of the
 // screen (see updateBar). Alex relies on it; most people won't want it.
 const SETTINGS_KEY = "korean-dict-settings";
-// chatPrompt: the chat's instructions to Gemini; "" = the default (chat.js DEFAULT_CHAT_PROMPT).
-const DEFAULT_SETTINGS = { koreanOnly: false, bottomBar: false, chatPrompt: "" };
+// chatPrompt / spellPrompt / definePrompt: the Gemini prompts (Settings -> Gemini prompts);
+// "" = the default in chat.js (DEFAULT_CHAT_PROMPT, DEFAULT_SPELL_PROMPT, DEFAULT_DEFINE_PROMPT).
+const DEFAULT_SETTINGS = { koreanOnly: false, bottomBar: false, chatPrompt: "", spellPrompt: "", definePrompt: "" };
 
 function loadSettings() {
   try {
@@ -211,7 +211,8 @@ function paintMarker(node) {
   node.textContent = VOCAB_LABEL[st];
 }
 
-/** Known / Learning / Unknown buttons for the entry page (null when signed out). */
+/** Unknown / Learning / Known: a three-way toggle beside the word (null when signed out). */
+const VOCAB_ORDER = ["unknown", "learning", "known"];
 function vocabBox(key, display) {
   if (!Vocab.active) return null;
   const box = el("div", { class: "vocab-box", "data-vkey": key, "data-display": display, role: "group", "aria-label": "Word status" });
@@ -224,9 +225,8 @@ function vocabBox(key, display) {
       msg.textContent = "Couldn't save";
     }
   };
-  const learn = el("button", { type: "button", class: "learn-btn", "data-set": "learning", onclick: () => save("learning") }, "Mark as learning");
-  const buttons = Vocab.STATUSES.map((s) => el("button", { type: "button", "data-set": s, onclick: () => save(s) }, VOCAB_LABEL[s]));
-  setChildren(box, learn, el("span", { class: "vocab-break" }), el("span", { class: "vocab-label" }, "Your status"), ...buttons, el("span", { class: "vocab-reason" }), msg);
+  const buttons = VOCAB_ORDER.map((s) => el("button", { type: "button", "data-set": s, onclick: () => save(s) }, VOCAB_LABEL[s]));
+  setChildren(box, el("span", { class: "seg" }, ...buttons), msg);
   paintBox(box);
   return box;
 }
@@ -234,21 +234,7 @@ function vocabBox(key, display) {
 function paintBox(box) {
   const st = Vocab.status(box.dataset.vkey) || "unknown"; // unmarked words read as unknown
   for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
-  const learn = box.querySelector(".learn-btn");
-  if (learn) learn.textContent = st === "learning" ? "Marked as learning" : "Mark as learning";
   box.dataset.s = st;
-  box.title = st === "known" && Vocab.inferred(box.dataset.vkey) ? "Known (guessed from the base list)" : st === "ignored" ? "Marked ignored" : "";
-  const note = box.querySelector(".vocab-reason");
-  if (!note) return;
-  if (!Vocab.status(box.dataset.vkey)) { note.textContent = ""; return; } // unmarked: nothing to explain
-  const key = box.dataset.vkey;
-  Vocab.reason(box.dataset.display).then((r) => {
-    // Still the same word and status when the answer arrives?
-    if (!box.isConnected || Vocab.status(key) !== st) return;
-    const line = r.startsWith("probably known") ? r : VOCAB_LABEL[st] + ": " + r;
-    note.textContent = r ? line : "";
-    if (r) box.title = line;
-  });
 }
 
 /** Statuses changed (sync, sign-in or a tap): repaint what is on screen. */
@@ -631,11 +617,10 @@ function relationList(items, homAt, keyAt) {
   );
 }
 
-function krSection(entries) {
+function krSection(entries, naver) {
   return el(
     "section",
     { class: "source kr" },
-    el("h2", null, KR_NAME, el("span", { class: "ko-name" }, "한국어기초사전")),
     entries.map((e, i) =>
       el(
         "div",
@@ -645,7 +630,8 @@ function krSection(entries) {
           null,
           e.w,
           entries.length > 1 && e.hom ? el("sup", null, e.hom) : null,
-          e.level && LEVEL[e.level[0]] ? el("span", { class: "level level-" + e.level[0], title: e.level }, LEVEL[e.level[0]]) : null
+          e.level && LEVEL[e.level[0]] ? el("span", { class: "level level-" + e.level[0], title: e.level }, LEVEL[e.level[0]]) : null,
+          i === 0 ? naver : null
         ),
         el(
           "p",
@@ -978,7 +964,9 @@ async function showEntry(key) {
     const display = kr.length ? kr[0].w : od[0].w || key;
     document.title = display + " - 사전";
     if (document.activeElement !== input) input.value = display;
-    const naver = el("p", { class: "ext" }, "Naver ↗ ", extLink(NAVER.en(display), "English"), " · ", extLink(NAVER.ko(display), "국어사전"));
+    const naverLinks = (tag) => el(tag, { class: "ext" }, "Naver ↗ ", extLink(NAVER.en(display), "English"), " · ", extLink(NAVER.ko(display), "국어사전"));
+    // With a 기초사전 entry the links sit at the top right of its first entry; otherwise under the title.
+    const naver = kr.length ? null : naverLinks("p");
     if (!kr.length && !odShown) {
       // Reached by a link or a recent lookup while 우리말샘 is hidden.
       setChildren(entryEl,
@@ -999,7 +987,7 @@ async function showEntry(key) {
       naver,
       // 기초사전 is written for learners (English equivalents); 우리말샘 for native speakers.
       ...(() => {
-        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr) : null, hanjaSection(page, key)];
+        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr, naverLinks("span")) : null, hanjaSection(page, key)];
         const koSections = [odShown && od.length ? odSection(od, key, kr.length > 0) : null];
         const both = enSections.some(Boolean) && koSections.some(Boolean);
         return [

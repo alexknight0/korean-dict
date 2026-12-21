@@ -190,6 +190,7 @@ def main():
         page.goto(base + "#w=대박")
         page.wait_for_selector(".hanja-word")
         page.evaluate("""() => {
+            document.querySelector('main').style.paddingTop = '400px';  // the heading starts above the bar now: push it down so it can scroll under it
             const h = document.querySelector('.group.for-ko .group-h');
             const bar = document.querySelector('header').getBoundingClientRect();
             scrollTo(0, h.getBoundingClientRect().top + scrollY - bar.top + 10);  // heading straddles the bar's top edge
@@ -241,7 +242,7 @@ def main():
         root_en = page.inner_text(".root-word")
         assert "기특하다" in root_en and "praiseworthy" in root_en, root_en
         assert page.locator(".source.od .def a >> text=기특하다").count() >= 1  # linked in the definition
-        hrefs = page.locator("p.ext a").evaluate_all("els => els.map(e => e.href)")
+        hrefs = page.locator(".ext a").evaluate_all("els => els.map(e => e.href)")
         assert any("en.dict.naver.com" in h and "%EA%B8%B0%ED%8A%B9" in h for h in hrefs), hrefs
         page.screenshot(path="/tmp/korean-dict-root.png")
         page.click(".root-word h3 a")

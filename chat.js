@@ -11,7 +11,7 @@ const CONTEXT_CHARS = 5000; // page text sent as context
 const CARET_IDLE_MS = 1000; // caret hides when no words arrive for this long
 
 // The default instructions (same text as CHAT_SYSTEM in ai.js, which is used when the
-// setting is empty). Editable in Settings -> "Chat instructions" (settings.chatPrompt).
+// setting is empty). Editable in Settings -> Gemini prompts (settings.chatPrompt).
 const DEFAULT_CHAT_PROMPT =
   "You are a friendly, concise Korean tutor inside a Korean–English dictionary website. The user is an English " +
   "speaker learning Korean. Answer in English, with Korean examples in Hangul (add a short English translation). " +
@@ -23,65 +23,87 @@ const DEFAULT_CHAT_PROMPT =
 // page's search results are sent as context, so Gemini sees what the dictionary found.
 const isLatinQuery = (q) => /^[a-z\s'.,-]+$/i.test(q);
 
-const SPELL_PROMPT = (query) =>
-  [
-    "I searched my Korean–English dictionary for this, and it may not have found the word I wanted " +
-      "(the search results are in the page you can see):",
-    `"${query}"`,
-    "",
-    isLatinQuery(query)
-      ? "It is probably an English word or phrase, which I may have misspelled: then suggest the Korean words that " +
-        "translate it. It could also be Korean typed in romanisation (e.g. saranghae), or Korean typed with the " +
-        "keyboard left in English layout (두벌식 keys: dkssud = 안녕)."
-      : "I may have typed the word slightly wrong (a typo, the wrong 받침, ㅐ/ㅔ, ㅓ/ㅗ, a tense/plain consonant " +
-        "mix-up, a missing or extra syllable), I may be misremembering how it is spelled, or it may be a " +
-        "conjugated form, a phrase, slang or a spoken contraction that the dictionary doesn't list.",
-    "",
-    "Suggest the Korean dictionary words I most likely meant, most likely first, at most 5. Only suggest real " +
-      "words. Give each spelling at most once (one dictionary page covers every meaning of a spelling), with the " +
-      "meaning I most likely meant. Only repeat a word the search already found if what I typed is most likely " +
-      "right; otherwise suggest other words.",
-    "Format each as a bullet: **word** (the headword as a dictionary lists it, in Hangul; verbs and adjectives in " +
-      "their 다 form) – a short English meaning – at most 6 words on how it relates to what I typed " +
-      '(e.g. "ㅔ, not ㅐ", "past tense", "romanised").',
-  ].join("\n");
+// Editable in Settings -> Gemini prompts (settings.spellPrompt / definePrompt, "" = default).
+// {query} = the searched text, {hint} = a note picked from how the text looks.
+const DEFAULT_SPELL_PROMPT = [
+  "I searched my Korean–English dictionary for this, and it may not have found the word I wanted " +
+    "(the search results are in the page you can see):",
+  '"{query}"',
+  "",
+  "{hint}",
+  "",
+  "Suggest the Korean dictionary words I most likely meant, most likely first, at most 5. Only suggest real " +
+    "words. Give each spelling at most once (one dictionary page covers every meaning of a spelling), with the " +
+    "meaning I most likely meant. Only repeat a word the search already found if what I typed is most likely " +
+    "right; otherwise suggest other words.",
+  "Format each as a bullet: **word** (the headword as a dictionary lists it, in Hangul; verbs and adjectives in " +
+    "their 다 form) – a short English meaning – at most 6 words on how it relates to what I typed " +
+    '(e.g. "ㅔ, not ㅐ", "past tense", "romanised").',
+].join("\n");
 
-const DEFINE_PROMPT = (query) =>
-  [
-    "My Korean–English dictionary has no entry for this, and I believe it is spelled correctly:",
-    `"${query}"`,
-    "",
-    "It may be slang, internet language, a new word, an abbreviation, a loanword, a dialect word, a proper noun, " +
-      "a set phrase, or a conjugated form of a word." +
-      (isLatinQuery(query) ? " It may also be Korean typed in romanisation." : ""),
-    "",
-    "If you know it as something Korean speakers actually say or write, explain it:",
-    "- **Word**: the form it is usually written in, in Hangul (verbs and adjectives in their 다 form), and its " +
-      "part of speech",
-    "- **Meaning**: in plain English, under 60 words; mention the register (slang, formal, dated...) and any " +
-      "other meanings",
-    "- **Examples**: 3 natural example sentences that use it, each with an English translation",
-    "- **Origin**: where it comes from, under 50 words (hanja with their meanings, the source language of a " +
-      "loanword, what an abbreviation is short for, how the slang arose). If you are unsure of the origin, say so.",
-    "",
-    "Do not invent a meaning. If you don't recognise it as a real word or expression, say so plainly and stop.",
-  ].join("\n");
+const spellHint = (query) =>
+  isLatinQuery(query)
+    ? "It is probably an English word or phrase, which I may have misspelled: then suggest the Korean words that " +
+      "translate it. It could also be Korean typed in romanisation (e.g. saranghae), or Korean typed with the " +
+      "keyboard left in English layout (두벌식 keys: dkssud = 안녕)."
+    : "I may have typed the word slightly wrong (a typo, the wrong 받침, ㅐ/ㅔ, ㅓ/ㅗ, a tense/plain consonant " +
+      "mix-up, a missing or extra syllable), I may be misremembering how it is spelled, or it may be a " +
+      "conjugated form, a phrase, slang or a spoken contraction that the dictionary doesn't list.";
+
+const DEFAULT_DEFINE_PROMPT = [
+  "My Korean–English dictionary has no entry for this, and I believe it is spelled correctly:",
+  '"{query}"',
+  "",
+  "It may be slang, internet language, a new word, an abbreviation, a loanword, a dialect word, a proper noun, " +
+    "a set phrase, or a conjugated form of a word.{hint}",
+  "",
+  "If you know it as something Korean speakers actually say or write, explain it:",
+  "- **Word**: the form it is usually written in, in Hangul (verbs and adjectives in their 다 form), and its " +
+    "part of speech",
+  "- **Meaning**: in plain English, under 60 words; mention the register (slang, formal, dated...) and any " +
+    "other meanings",
+  "- **Examples**: 3 natural example sentences that use it, each with an English translation",
+  "- **Origin**: where it comes from, under 50 words (hanja with their meanings, the source language of a " +
+    "loanword, what an abbreviation is short for, how the slang arose). If you are unsure of the origin, say so.",
+  "",
+  "Do not invent a meaning. If you don't recognise it as a real word or expression, say so plainly and stop.",
+].join("\n");
+
+const defineHint = (query) => (isLatinQuery(query) ? " It may also be Korean typed in romanisation." : "");
+
+/** Fills {query} and {hint}; a custom prompt without {query} gets the text added at the end. */
+function fillPrompt(template, query, hint) {
+  const text = template.replace(/\{hint\}/g, () => hint).replace(/\{query\}/g, () => query);
+  return template.includes("{query}") ? text : `${text}\n"${query}"`;
+}
+
+const SPELL_PROMPT = (query) => fillPrompt(settings.spellPrompt.trim() || DEFAULT_SPELL_PROMPT, query, spellHint(query));
+const DEFINE_PROMPT = (query) => fillPrompt(settings.definePrompt.trim() || DEFAULT_DEFINE_PROMPT, query, defineHint(query));
 
 const ASK_MODES = {
   spell: { label: (q) => `Spellcheck ${q}`, prompt: SPELL_PROMPT },
   define: { label: (q) => `Define ${q}`, prompt: DEFINE_PROMPT },
 };
 
-// Settings dialog: the textarea shows the prompt in use; saving the default text stores "".
+// Settings -> Gemini prompts: each textarea shows the prompt in use; saving the default text stores "".
 {
-  const box = $("#set-chat-prompt");
-  const prompt = () => settings.chatPrompt.trim() || DEFAULT_CHAT_PROMPT;
-  $("#settings-btn").addEventListener("click", () => (box.value = prompt()));
-  box.addEventListener("input", () => saveSetting("chatPrompt", box.value.trim() === DEFAULT_CHAT_PROMPT ? "" : box.value));
-  $("#reset-chat-prompt").addEventListener("click", () => {
-    saveSetting("chatPrompt", "");
-    box.value = DEFAULT_CHAT_PROMPT;
+  const dialog = $("#prompts");
+  const defaults = { chatPrompt: DEFAULT_CHAT_PROMPT, spellPrompt: DEFAULT_SPELL_PROMPT, definePrompt: DEFAULT_DEFINE_PROMPT };
+  const sections = [...dialog.querySelectorAll("[data-prompt]")];
+  for (const sec of sections) {
+    const name = sec.dataset.prompt;
+    const box = sec.querySelector("textarea");
+    box.addEventListener("input", () => saveSetting(name, box.value.trim() === defaults[name].trim() ? "" : box.value));
+    sec.querySelector(".reset-prompt").addEventListener("click", () => {
+      saveSetting(name, "");
+      box.value = defaults[name];
+    });
+  }
+  $("#open-prompts").addEventListener("click", () => {
+    for (const sec of sections) sec.querySelector("textarea").value = settings[sec.dataset.prompt].trim() || defaults[sec.dataset.prompt];
+    dialog.showModal();
   });
+  dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
 }
 
 const chatUI = (() => {

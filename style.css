@@ -715,12 +715,21 @@ ul.hanja-chars a.hz {
 }
 
 /* links out to Naver under the title */
-p.ext {
-  margin: 0 0 4px;
+.ext {
   font-size: 0.75rem;
+  font-weight: 400;
   color: var(--muted);
 }
-p.ext a {
+p.ext {
+  margin: 0 0 4px;
+}
+/* on the first 기초사전 entry: top right of its heading line */
+.word h3 .ext {
+  float: right;
+  margin-left: 12px;
+  line-height: 2.4;
+}
+.ext a {
   color: var(--muted);
   text-decoration: underline dotted 1px;
   text-underline-offset: 3px;
@@ -804,7 +813,8 @@ body.idle::before {
 .icon-btn:hover, .icon-btn:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .icon-btn { padding: 9px; margin: -5px; } }
 .icon-btn svg { width: 22px; height: 22px; display: block; }
-#settings {
+#settings,
+#prompts {
   width: min(420px, calc(100vw - 32px));
   padding: 18px 20px;
   border: 1px solid var(--line);
@@ -812,12 +822,15 @@ body.idle::before {
   background: var(--bg);
   color: var(--fg);
 }
-#settings::backdrop { background: rgba(0, 0, 0, 0.55); }
-#settings h2 { margin: 0 0 14px; font-size: 1.1rem; color: var(--fg); }
+#settings::backdrop,
+#prompts::backdrop { background: rgba(0, 0, 0, 0.55); }
+#settings h2,
+#prompts h2 { margin: 0 0 14px; font-size: 1.1rem; color: var(--fg); }
 .setting { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
 .setting input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .setting small { display: block; margin-top: 4px; color: var(--muted); font-size: 0.85rem; line-height: 1.4; }
-#settings .btn {
+#settings .btn,
+#prompts .btn {
   display: block; margin: 18px 0 0 auto; padding: 8px 18px; border: 0; border-radius: 8px;
   background: var(--bar); color: #fbfaf7; font: inherit; font-weight: 600; cursor: pointer;
 }
@@ -1175,13 +1188,14 @@ body.chat-open {
 
 .prompt-setting { cursor: default; margin-top: 16px; }
 .prompt-setting > span { display: block; width: 100%; }
-#set-chat-prompt {
+#prompts textarea {
   display: block; width: 100%; margin: 8px 0 4px; padding: 8px 10px; resize: vertical;
   border: 1px solid var(--line); border-radius: 8px; background: var(--tag-bg); color: var(--fg);
   font: inherit; font-size: 0.9rem; line-height: 1.4;
 }
 .prompt-setting .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 0.85rem; cursor: pointer; text-decoration: underline; }
-#settings { max-height: calc(100dvh - 32px); overflow-y: auto; }
+#settings,
+#prompts { max-height: calc(100dvh - 32px); overflow-y: auto; }
 
 
 /* "Search bar at the bottom" on phones: the chat's bar is at the bottom, with the same padding as
@@ -1398,59 +1412,45 @@ ul.results li.removable > a {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 4px 0 8px;
 }
-.vocab-label,
 .vocab-msg {
   font-size: 0.85rem;
-  color: var(--muted);
-}
-.vocab-msg {
   color: var(--l3);
 }
-.vocab-box button {
+/* Unknown | Learning | Known: one joined control, the current status filled in */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.seg button {
   font: inherit;
   font-size: 0.85rem;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--tag-bg);
-  color: var(--fg);
+  padding: 6px 12px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
   cursor: pointer;
 }
-.vocab-box button[aria-pressed="true"][data-set="known"] {
-  border-color: var(--l1);
-  color: var(--l1);
+.seg button:first-child {
+  border-left: 0;
 }
-.vocab-box button[aria-pressed="true"][data-set="learning"] {
-  border-color: var(--l2);
-  color: var(--l2);
-}
-.vocab-box button[aria-pressed="true"][data-set="unknown"] {
-  border-color: var(--muted);
-  color: var(--muted);
-}
-.vocab-reason {
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.vocab-reason:empty {
-  display: none;
-}
-.vocab-box button.learn-btn {
-  flex: none;
-  font-size: 0.85rem;
+.seg button[aria-pressed="true"] {
   font-weight: 600;
-  padding: 6px 12px;
-  border-radius: 10px;
-  border-color: var(--l2);
+  color: #1b1b1b;
+}
+.seg button[aria-pressed="true"][data-set="unknown"] {
+  background: #9a9a96;
+}
+.seg button[aria-pressed="true"][data-set="learning"] {
   background: var(--l2);
-  color: #1b1b1b;
 }
-.vocab-box button.learn-btn[aria-pressed="true"] {
-  border-color: var(--l2);
-  color: #1b1b1b;
+.seg button[aria-pressed="true"][data-set="known"] {
+  background: var(--l1);
 }
+
 /* the word and its learning button share a line; the other status buttons wrap below */
 .entry-head {
   display: flex;
@@ -1461,13 +1461,6 @@ ul.results li.removable > a {
 }
 .entry-head h1 {
   margin: 0;
-}
-.entry-head .vocab-box {
-  display: contents;
-}
-.vocab-break {
-  flex-basis: 100%;
-  height: 0;
 }
 
 /* "Recent" / "History" heading actions */
@@ -1510,4 +1503,21 @@ h2 a.link {
   body.bottom-bar.keep-gap:not(.searching) #gap-bar.has-history ~ #results h2 a.link[href="#history"] {
     display: none;
   }
+}
+
+.btn-small {
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-bg);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+#prompts code {
+  font-size: 0.85em;
+  color: var(--fg);
 }
