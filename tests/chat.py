@@ -130,7 +130,7 @@ def main():
         assert page.locator(".cb-stop").is_hidden()
         assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
         empty = page.locator(".chat-empty").bounding_box()
-        assert abs(empty["x"] + empty["width"] / 2 - 195) < 3 and 250 < empty["y"] < 450, empty  # centred
+        assert empty["y"] < 150, empty  # at the top, not centred
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
         page.click(".chat-bar .cb-back")
         page.wait_for_selector("#chat", state="hidden")

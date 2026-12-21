@@ -1222,11 +1222,7 @@ body.chat-open {
     padding-top: max(8px, env(safe-area-inset-top));
   }
 }
-/* empty chat: the prompt and suggestions in the middle of the screen */
-.chat-log.empty {
-  justify-content: center;
-  align-items: center;
-}
+/* empty chat: the prompt and suggestions start at the top like any other chat (not centred) */
 .chat-log.empty .chat-empty {
   margin: 0 0 14px;
   font-size: 1.1rem;
