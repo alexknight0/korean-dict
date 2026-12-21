@@ -131,6 +131,7 @@ def main():
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
         assert page.input_value(".chat-input") == "갑분싸"
+        assert page.evaluate("document.activeElement !== document.querySelector('.chat-input')")  # keyboard wasn't up: not focused
         assert page.locator(".chat-msg.context").count() == 0 and len(gemini) == n  # context is sent, not shown
         # The ✦ button goes to your most recent conversation (the Spellcheck one from step 2), not a new chat.
         assert page.locator(".chat-msg.user").first.inner_text() == "Spellcheck 먹엇다"
@@ -140,8 +141,19 @@ def main():
         assert [c["role"] for c in contents] == ["user", "model", "user"], contents
         assert contents[-1]["parts"][0]["text"] == "갑분싸", contents[-1]
         # Tapping Ask AI part way through typing uses everything typed so far, not the last search.
+        # Back with the box not focused: the dictionary's search box isn't focused either.
+        page.evaluate("document.querySelector('.chat-input').blur()")
         page.click(".cb-back")
         page.wait_for_selector("#chat", state="hidden")
+        assert page.evaluate("document.activeElement.id !== 'q'")
+        # Back with the box focused (keyboard up): the search box gets the focus.
+        page.click("#quick-bar [data-mode=ask]")
+        page.wait_for_selector("#chat", state="visible")
+        page.focus(".chat-input")
+        page.click(".cb-back")
+        page.wait_for_selector("#chat", state="hidden")
+        page.wait_for_function("document.activeElement.id === 'q'")
+        page.evaluate("document.querySelector('#q').blur()")
         page.goto(base + "#")
         page.click("#q")
         page.keyboard.type("is there a way to fix this")
@@ -149,6 +161,7 @@ def main():
         page.wait_for_selector("#chat", state="visible")
         assert page.input_value(".chat-input") == "is there a way to fix this", page.input_value(".chat-input")
         assert ":" not in page.inner_text(".chat-title")  # not "Search: is there a way…"
+        assert page.evaluate("document.activeElement === document.querySelector('.chat-input')")  # was typing: keyboard stays up
         page.click(".chat-send")
         page.wait_for_function("document.activeElement !== document.querySelector('.chat-input')")  # keyboard closed on send
         print("4/4 Ask AI: text in the box, context as the first message, whole typed text")

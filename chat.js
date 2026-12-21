@@ -155,10 +155,14 @@ const chatUI = (() => {
     el("button", { type: "button", class: "cb " + cls, "aria-label": label, title: label, onclick }, icon(d));
 
   const titleEl = el("div", { class: "chat-title" }); // what the chat is about (above the messages)
-  const backBtn = barBtn("cb-back", "Back to the dictionary", ICON_BACK, () => close());
+  // Back: if the message box had the keyboard up, the dictionary's search box gets it; otherwise neither is focused.
+  const backBtn = barBtn("cb-back", "Back to the dictionary", ICON_BACK, () => {
+    focusOnClose = document.activeElement === field;
+    close();
+  });
   const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, () => toggleHistory());
   const newBtn = barBtn("cb-new", "New chat", ICON_NEW, () => newChat());
-  const fabs = el("div", { class: "chat-fabs" }, el("div", { class: "chat-fabs-in" }, historyBtn, newBtn, backBtn));
+  const fabs = el("div", { class: "chat-fabs", onpointerdown: (e) => e.preventDefault() }, el("div", { class: "chat-fabs-in" }, historyBtn, newBtn, backBtn));
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
   const historyEl = el("div", { class: "chat-history", hidden: true });
   const field = el("textarea", {
@@ -358,15 +362,16 @@ const chatUI = (() => {
   const freshChat = (ctx) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "New chat", at: Date.now(), ctx, messages: [] });
   let pendingHref = null;
   let pushed = false;
+  let focusOnClose = false;
 
   /** Quick buttons. "spell": a new chat about the page underneath, opened with the prompt, sent at
       once. "ask": the same chat, but nothing is sent: your text is put in the message box and the
       context prompt is sent along with your message, not shown). */
-  function askAbout(mode, query) {
+  function askAbout(mode, query, focus = false) {
     if (busy) return;
     const ctx = pageContext();
     const { label, prompt } = ASK_MODES[mode];
-    if (panel.hidden) open();
+    if (panel.hidden) open(false);
     current = freshChat(ctx);
     if (mode === "ask") {
       // The ✦ button: your most recent conversation (a new one if there is none), with what you typed
@@ -383,7 +388,7 @@ const chatUI = (() => {
       showConversation();
       field.value = query;
       grow();
-      field.focus();
+      if (focus) field.focus(); // only when you were typing (keyboard up); otherwise no keyboard
       return;
     }
     showConversation();
@@ -397,7 +402,7 @@ const chatUI = (() => {
     field.focus();
   }
 
-  function open() {
+  function open(focus = finePointer.matches) {
     if (!panel.hidden) return;
     const ctx = pageContext();
     chats = loadChats();
@@ -410,7 +415,7 @@ const chatUI = (() => {
     pushed = true;
     showConversation();
     grow();
-    if (finePointer.matches) field.focus();
+    if (focus) field.focus();
   }
 
   /** Closes the chat; `href` (a #link tapped inside it) is opened afterwards. */
@@ -424,6 +429,8 @@ const chatUI = (() => {
     panel.hidden = true;
     pushed = false;
     document.body.classList.remove("chat-open");
+    if (focusOnClose) input.focus();
+    focusOnClose = false;
     if (pendingHref) {
       const href = pendingHref;
       pendingHref = null;

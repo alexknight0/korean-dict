@@ -515,8 +515,8 @@ function showAskRow(box, query, mode) {
 }
 
 /** An Ask AI row was tapped: open a Gemini chat about the query (chat.js), which streams the answer. */
-function askAI(query, mode) {
-  chatUI.askAbout(mode, query.trim());
+function askAI(query, mode, focus = false) {
+  chatUI.askAbout(mode, query.trim(), focus);
 }
 
 // ------------------------------------------------------------------ highlighting
@@ -1312,7 +1312,7 @@ for (const btn of quickBar.querySelectorAll(".q-ai")) {
     const query = (input.value || resultsEl.dataset.query || "").trim();
     if (typing) input.blur();
     if (!query && btn.dataset.mode !== "ask") return;
-    askAI(query, btn.dataset.mode);
+    askAI(query, btn.dataset.mode, typing); // the chat's box gets the focus (keyboard) only if the keyboard was up
   });
 }
 
