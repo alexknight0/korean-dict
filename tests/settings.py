@@ -31,6 +31,7 @@ def hws(page):
 
 def search(page, base, q, ready):
     page.goto(base + "#q=" + q)
+    page.wait_for_function("q => document.querySelector('#results').dataset.query === q", arg=q)
     page.wait_for_function(ready)
     page.wait_for_load_state("networkidle")
     return hws(page)
@@ -103,7 +104,8 @@ def main():
         page.wait_for_selector(".od-hidden button")
         page.click(".od-hidden button")
         page.wait_for_selector(".source.od")
-        page.click("#settings-btn")
+        assert page.locator("#settings-btn").is_hidden() and page.locator("#credit").is_visible()  # word page: attribution, no Settings
+        page.evaluate("document.querySelector('#settings-btn').click()")
         assert page.is_checked("#set-korean-only")
         page.uncheck("#set-korean-only")
         page.wait_for_selector(".od-hidden")

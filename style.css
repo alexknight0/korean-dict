@@ -79,21 +79,19 @@ header {
     padding-top: max(8px, env(safe-area-inset-top)); /* 8px = main's usual top padding */
   }
   /* While the bar is at the bottom, the room it takes at the top is kept (body.keep-gap, --bar-h
-     set by keepGap() in app.js; the settings button sits in it), so the page doesn't jump when
-     the bar moves up to type. */
-  body.bottom-bar.keep-gap:not(.searching) #gap-bar {
-    display: flex;
+     set by keepGap() in app.js; the top row fills it), so the page doesn't jump when the bar moves
+     up to type. */
+  body.bottom-bar #top-row {
+    box-sizing: border-box;
+    min-height: var(--bar-h, 64px);
+    margin-bottom: 0;
+  }
+  body.bottom-bar.searching #top-row {
+    display: none;
   }
 }
-#gap-bar {
-  display: none;
-  box-sizing: border-box;
-  height: var(--bar-h, 0px);
-  gap: 8px;
-  align-items: center;
-}
 /* Empty home: dim everything but the search bar (and the "Recent searches" hint). */
-body.idle main > :not(#results) {
+body.idle main > :not(#results):not(#top-row) {
   opacity: 0.35;
   transition: opacity 0.2s;
 }
@@ -104,20 +102,51 @@ body.idle #q {
   border-color: rgba(251, 250, 247, 0.5);
 }
 
-/* Attribution: small collapsed pill pinned bottom-left (above the bottom
-   search bar on phones); it opens upwards. */
+/* The top row: a full-width Settings button on lists, the data attribution on word pages. With the
+   bottom bar it is as tall as the bar and is hidden while the bar is up there (typing), so nothing
+   jumps when the bar moves. */
+#top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+#top-row #settings-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 14px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--tag-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  opacity: 1;
+  cursor: pointer;
+}
+#top-row #settings-btn svg {
+  width: 20px;
+  height: 20px;
+}
+body.entry-page #top-row #settings-btn {
+  display: none;
+}
 #credit {
-  position: fixed;
-  left: 12px;
-  bottom: 12px;
-  z-index: 2;
-  max-width: min(360px, calc(100vw - 24px));
-  font-size: 0.7rem;
+  flex: none;
+  font-size: 0.75rem;
   color: var(--muted);
-  background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 2px 8px;
+  padding: 4px 10px;
+}
+#credit[hidden] {
+  display: none;
 }
 #credit summary {
   cursor: pointer;
@@ -126,10 +155,8 @@ body.idle #q {
 #credit p {
   margin: 4px 0;
 }
-@media (max-width: 640px) {
-  body.bottom-bar:not(.searching) #credit {
-    bottom: calc(70px + env(safe-area-inset-bottom));
-  }
+#top-row:has(> #credit:not([hidden])) {
+  flex-wrap: wrap;
 }
 #entry {
   padding-bottom: 32px;
@@ -923,7 +950,33 @@ body.chat-open {
   width: 22px;
   height: 22px;
 }
-/* what the chat is about: a slim line above the messages */
+/* what the chat is about: a slim line above the messages; while the keyboard is up the Back / New /
+   History buttons join it on the right (chat.js moves them) */
+.chat-head {
+  order: -1;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.chat-head .chat-title {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+.chat-head .chat-bar {
+  flex: none;
+  order: 0;
+  padding: 0 10px 0 0;
+  gap: 8px;
+  background: none;
+}
+.chat-head .cb {
+  width: 42px;
+  height: 38px;
+}
+.chat-head .cb-new {
+  margin-left: 0;
+}
 .chat-title {
   order: -1;
   display: flex;
@@ -1157,10 +1210,15 @@ body.chat-open {
 #prompts { max-height: calc(100dvh - 32px); overflow-y: auto; }
 
 
-/* empty chat: the prompt and suggestions start at the top like any other chat (not centred) */
+/* empty chat: just "Ask anything.", centred in the space above the message box */
+.chat-log.empty {
+  justify-content: center;
+  align-items: center;
+}
 .chat-log.empty .chat-empty {
-  margin: 0 0 14px;
-  font-size: 1.1rem;
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--muted);
 }
 /* history: top half starts a chat, the list begins at the middle and runs down (newest first) */
 .chat-history {
@@ -1214,44 +1272,6 @@ body.chat-open {
   border-color: var(--accent);
 }
 
-/* ---------------------------------------------------------------- settings button (phones)
-   The gear floats at the bottom left just above the bar (or, with the bar at the top, just below it).
-   With "Search bar at the bottom" it sits in the room the bar leaves at the top (the gap that is
-   always kept, so nothing jumps when the bar moves up to type), and goes away while typing. */
-@media (max-width: 640px) {
-  :root {
-    --fab-bottom: calc(66px + env(safe-area-inset-bottom) + 12px); /* just above the bottom bar */
-    --fab-top: calc(max(10px, env(safe-area-inset-top)) + 48px + 10px + 12px); /* just below the top bar */
-  }
-  header #settings-btn {
-    position: fixed;
-    left: 12px;
-    top: var(--fab-top);
-    z-index: 2;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    margin: 0;
-    justify-content: center;
-    border: 1px solid rgba(251, 250, 247, 0.18);
-    border-radius: 50%;
-    background: var(--bar);
-    color: #fbfaf7;
-    opacity: 1;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-  }
-  header #settings-btn svg {
-    width: 22px;
-    height: 22px;
-  }
-  body.bottom-bar:not(.searching) header #settings-btn {
-    top: calc(max(8px, env(safe-area-inset-top)) + (var(--bar-h, 64px) - 48px) / 2);
-    bottom: auto;
-  }
-  body.bottom-bar.searching header #settings-btn {
-    display: none;
-  }
-}
 /* A lone reader group (the other is empty or switched off) has no banner and no rail. */
 .group.plain {
   border-left: 0;
@@ -1428,26 +1448,6 @@ h2 a.link {
 }
 
 
-.chat-msg.context {
-  align-self: stretch;
-  max-width: none;
-  background: none;
-  border: 1px dashed var(--line);
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.chat-msg.context small {
-  display: block;
-  margin-bottom: 2px;
-}
-.chat-msg.context summary {
-  cursor: pointer;
-  color: var(--fg);
-}
-.chat-msg.context details p {
-  margin: 6px 0 0;
-  white-space: pre-wrap;
-}
 .did-you-mean {
   margin-top: 4px;
 }

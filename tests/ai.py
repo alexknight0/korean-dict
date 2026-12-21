@@ -131,13 +131,22 @@ def main():
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
         assert page.input_value(".chat-input") == "갑분싸"
-        assert page.locator(".chat-msg.context").count() == 1 and len(gemini) == n
+        assert page.locator(".chat-msg.context").count() == 0 and len(gemini) == n  # context is sent, not shown
         page.click(".chat-send")
         page.wait_for_function("document.querySelectorAll('.chat-msg.model').length === 1 && !document.querySelector('#chat.busy')")
         assert page.inner_text(".chat-msg.user") == "갑분싸"
         prompt = gemini[-1]["contents"][-1]["parts"][0]["text"]
         assert "갑분싸" in prompt and "Do not invent a meaning" in prompt and prompt.endswith("\n\n갑분싸"), prompt
-        print("4/4 Ask AI: text in the box, context as the first message")
+        # Tapping Ask AI part way through typing uses everything typed so far, not the last search.
+        page.click(".chat-bar .cb-back")
+        page.wait_for_selector("#chat", state="hidden")
+        page.goto(base + "#")
+        page.click("#q")
+        page.keyboard.type("is there a way to fix this")
+        page.click("#quick-bar [data-mode=ask]")  # before the search for the text has caught up
+        page.wait_for_selector("#chat", state="visible")
+        assert page.input_value(".chat-input") == "is there a way to fix this", page.input_value(".chat-input")
+        print("4/4 Ask AI: text in the box, context as the first message, whole typed text")
         browser.close()
     errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors

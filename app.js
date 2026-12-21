@@ -1107,9 +1107,8 @@ async function searchHanja(query, token) {
 function route() {
   const hash = location.hash.slice(1);
   const params = new URLSearchParams(hash);
-  // Results pages always keep the top bar's room while the bar is at the bottom (also when
-  // opened directly, e.g. after a reload or Update, so tapping the box moves nothing);
-  // other pages start at the top anyway.
+  // A word's page has no Settings button in the top row (just the data attribution).
+  document.body.classList.toggle("entry-page", params.has("w") || params.has("h"));
   if (hash !== "history") leaveHistoryMode();
   if (hash === "history") {
     if (!document.body.classList.contains("history-mode")) input.value = "";
@@ -1311,7 +1310,8 @@ for (const btn of quickBar.querySelectorAll(".q-ai")) {
   btn.addEventListener("pointerdown", () => loadAI().catch(() => {}));
   btn.addEventListener("click", () => {
     const typing = document.activeElement === input;
-    const query = (typing ? input.value : resultsEl.dataset.query || input.value).trim();
+    // What is in the box right now (results can lag behind a debounce while you are still typing).
+    const query = (input.value || resultsEl.dataset.query || "").trim();
     if (typing) input.blur();
     if (!query && btn.dataset.mode !== "ask") return;
     askAI(query, btn.dataset.mode);

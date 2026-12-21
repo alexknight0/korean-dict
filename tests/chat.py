@@ -95,7 +95,8 @@ def main():
         box = page.locator("#chat").bounding_box()
         assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, 390, 844), box
         assert "먹다" in page.inner_text(".chat-title")
-        assert page.locator(".chat-chip").count() == 3
+        assert page.inner_text(".chat-log").strip() == "Ask anything." and page.locator(".chat-chip").count() == 0
+        assert page.locator(".chat-title small").count() == 0
         assert page.locator(".chat-form").is_visible(), "the message box is always shown"
         assert page.locator(".chat-ask, .chat-brand, .chat-bar .home-link, .chat-bar .fab").count() == 0  # no dictionary bar
         no_bar = "() => { const f = document.querySelector('.chat-input'); return f.scrollHeight <= f.clientHeight; }"
@@ -105,7 +106,15 @@ def main():
         assert page.evaluate(no_bar), "3 lines have a scroll bar"
         type_in(page, "\n".join(["x"] * 12))
         assert page.evaluate("document.querySelector('.chat-input').getBoundingClientRect().height") <= 160
+        type_in(page, "typing")
+        page.focus(".chat-input")
+        page.wait_for_selector("#chat.kb")
+        head = page.locator(".chat-head .chat-bar").bounding_box()  # keyboard up: buttons in the top bar, right of the title
+        title = page.locator(".chat-title").bounding_box()
+        assert head["y"] < 60 and head["x"] >= title["x"] + 100 and page.locator(".chat-head .cb").count() == 3, (head, title)
         type_in(page, "")
+        page.evaluate("document.querySelector('.chat-input').blur()")
+        page.wait_for_function("!document.querySelector('#chat.kb')")
         form = page.locator(".chat-form").bounding_box()
         bar = page.locator(".chat-bar").bounding_box()
         assert bar["y"] + bar["height"] == 844 and abs(bar["y"] - (form["y"] + form["height"])) < 1.5, (bar, form)  # buttons under the box
@@ -116,7 +125,7 @@ def main():
         assert page.get_attribute(".chat-bar .cb-back", "aria-label") == "Back to the dictionary"
         assert page.locator('.chat-bar [aria-label="Close chat"]').count() == 0  # no x
         empty = page.locator(".chat-empty").bounding_box()
-        assert empty["y"] < 150, empty  # at the top, not centred
+        assert abs(empty["x"] + empty["width"] / 2 - 195) < 3 and 250 < empty["y"] < 500, empty  # "Ask anything." centred
         page.screenshot(path="/tmp/korean-dict-chat-empty.png")
         page.click(".chat-bar .cb-back")
         page.wait_for_selector("#chat", state="hidden")
@@ -237,7 +246,7 @@ def main():
         page.wait_for_selector("#chat", state="visible")
         # Ask AI sends nothing: your text is in the message box, the context shows as the first message.
         assert page.input_value(".chat-input") == "사랑"
-        assert page.locator(".chat-msg.context").inner_text().count("Ask AI 사랑") == 1
+        assert page.locator(".chat-msg.context").count() == 0  # the context is sent, not shown
         page.wait_for_timeout(300)
         assert len(calls) == n
         page.click(".chat-send")

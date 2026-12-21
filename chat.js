@@ -175,8 +175,21 @@ const chatUI = (() => {
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, sendBtn);
   // A tap on Send must not take the focus from the message box (the keyboard would close).
   sendBtn.addEventListener("pointerdown", (e) => e.preventDefault());
-  const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, titleEl, log, historyEl, form, bar);
+  const head = el("div", { class: "chat-head" }, titleEl);
+  const panel = el("div", { id: "chat", role: "dialog", "aria-modal": "true", "aria-label": "Chat with Gemini", hidden: true }, head, log, historyEl, form, bar);
   document.body.append(panel);
+
+  // Phones: while the keyboard is up (the message box is focused) the Back / New chat / History buttons
+  // move from the bottom into the top bar, to the right of the title, so they aren't squeezed
+  // between the message box and the keyboard.
+  const phone = matchMedia("(max-width: 640px)");
+  const placeBar = () => {
+    const top = phone.matches && document.activeElement === field;
+    panel.classList.toggle("kb", top);
+    (top ? head : panel).append(bar);
+  };
+  field.addEventListener("focus", placeBar);
+  field.addEventListener("blur", () => setTimeout(placeBar, 0));
 
   const finePointer = matchMedia("(pointer: fine)");
   field.addEventListener("keydown", (e) => {
@@ -246,17 +259,6 @@ const chatUI = (() => {
     return out;
   }
 
-  /** The context prompt that goes to Gemini with the first message, shown as a message of its own. */
-  function preambleBubble(conv) {
-    if (!conv.preamble) return null;
-    return el(
-      "div",
-      { class: "chat-msg context" },
-      el("small", null, "Sent to Gemini with your first message"),
-      el("details", null, el("summary", null, conv.preamble.label), el("p", null, conv.preamble.text))
-    );
-  }
-
   function bubble(message) {
     const node = el("div", { class: "chat-msg " + (message.role === "user" ? "user" : "model") });
     paint(node, message);
@@ -276,44 +278,15 @@ const chatUI = (() => {
   const scrollDown = () => (log.scrollTop = log.scrollHeight);
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
 
-  const SUGGESTIONS = {
-    entry: ["Explain how this is used", "Give me example sentences", "How is it different from similar words?"],
-    search: ["What did I probably mean?", "Which of these should I learn first?"],
-    home: ["Explain 은/는 vs 이/가", "How do I choose between 아/어서 and (으)니까?"],
-  };
-
-  const kindOf = (ctx) => (/^#w=|^#h=/.test(ctx.hash) ? "entry" : ctx.hash ? "search" : "home");
-
-  /** Starts a new chat about the page underneath and sends `text` as its first message. */
-  function startChat(text) {
-    if (busy) return;
-    current = freshChat(pageContext());
-    showConversation();
-    send(text);
-  }
-
   function showConversation() {
     historyEl.hidden = true;
     log.hidden = false;
     form.hidden = false;
     historyBtn.classList.remove("on");
-    setChildren(titleEl, el("b", null, current.ctx.label), current.ctx.hash ? el("small", null, "Gemini can see this page") : null);
+    setChildren(titleEl, el("b", null, current.ctx.label));
     log.classList.toggle("empty", !current.messages.length);
-    if (!current.messages.length) {
-      const kind = kindOf(current.ctx);
-      setChildren(
-        log,
-        preambleBubble(current),
-        el("p", { class: "chat-empty" }, kind === "home" ? "Ask anything about Korean." : `Ask about ${current.ctx.label}.`),
-        el(
-          "div",
-          { class: "chat-suggest" },
-          SUGGESTIONS[kind].map((s) => el("button", { type: "button", class: "chat-chip", onclick: () => send(s) }, s))
-        )
-      );
-    } else {
-      setChildren(log, preambleBubble(current), current.messages.map(bubble));
-    }
+    if (!current.messages.length) setChildren(log, el("p", { class: "chat-empty" }, "Ask anything."));
+    else setChildren(log, current.messages.map(bubble));
     scrollDown();
   }
 
@@ -327,8 +300,6 @@ const chatUI = (() => {
     form.hidden = true;
     historyBtn.classList.add("on");
     setChildren(titleEl, el("b", null, "History"));
-    const ctx = pageContext();
-    const kind = kindOf(ctx);
     const rows = chats.map((c) =>
       el(
         "div",
@@ -369,9 +340,7 @@ const chatUI = (() => {
       el(
         "div",
         { class: "chat-hstart" },
-        el("p", { class: "chat-empty" }, "Start a new chat"),
-        el("p", { class: "chat-hsub" }, kind === "home" ? "Ask anything about Korean." : `About ${ctx.label}`),
-        el("div", { class: "chat-suggest" }, SUGGESTIONS[kind].map((s) => el("button", { type: "button", class: "chat-chip", onclick: () => startChat(s) }, s)))
+        el("button", { type: "button", class: "chat-chip", onclick: () => newChat() }, "Start a new chat")
       ),
       el("div", { class: "chat-hlist" }, rows.length ? rows : el("p", { class: "chat-hsub" }, "No conversations yet."))
     );
@@ -395,7 +364,7 @@ const chatUI = (() => {
 
   /** Quick buttons. "spell": a new chat about the page underneath, opened with the prompt, sent at
       once. "ask": the same chat, but nothing is sent: your text is put in the message box and the
-      context prompt shows as the first message in the chat (it is sent along with your message). */
+      context prompt is sent along with your message, not shown). */
   function askAbout(mode, query) {
     if (busy) return;
     const ctx = pageContext();
@@ -488,7 +457,10 @@ const chatUI = (() => {
     field.value = "";
     grow();
     persist();
-    if (current.messages.length === 1) setChildren(log, preambleBubble(current));
+    if (current.messages.length === 1) {
+      log.classList.remove("empty");
+      log.replaceChildren();
+    }
     log.append(bubble(current.messages.at(-1)));
     scrollDown();
     await reply();
