@@ -98,7 +98,7 @@ def main():
         page.wait_for_selector("#results .hint, #results ul.results")
         assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
         quick = page.locator("#quick-bar button:visible")
-        assert quick.all_text_contents() == ["✦ Spellcheck", "✦ Ask AI", "Clear"], quick.all_text_contents()
+        assert quick.all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Ask AI"], quick.all_text_contents()
         page.wait_for_load_state("networkidle")
         assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('firebase'))")
         print("1/4 no Ask AI section; quick buttons; SDK not loaded until pressed")

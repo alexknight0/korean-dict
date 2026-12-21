@@ -152,7 +152,7 @@ def main():
         # while typing: Spellcheck, Ask AI and Clear float at the bottom (just above the keyboard)
         quick = page.locator("#quick-bar")
         assert quick.is_visible()
-        assert quick.locator("button:visible").all_text_contents() == ["✦ Spellcheck", "✦ Ask AI", "Clear"]
+        assert quick.locator("button:visible").all_text_contents() == ["Clear", "✦ Spellcheck", "✦ Ask AI"]
         qb = quick.bounding_box()
         assert abs(qb["y"] + qb["height"] - 834) < 2, qb
         page.keyboard.press("Enter")  # blur: bar drops to the bottom
