@@ -176,9 +176,10 @@ const chatUI = (() => {
   const clearBtn = el("button", { type: "button", class: "chat-clear", hidden: true, "aria-label": "Clear the message box" }, "Clear");
   clearBtn.addEventListener("pointerdown", (e) => e.preventDefault());
   clearBtn.addEventListener("click", () => {
+    const focused = document.activeElement === field; // don't open the keyboard if it wasn't open
     field.value = "";
     grow();
-    field.focus();
+    if (focused) field.focus();
   });
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, clearBtn, sendBtn);
   // A tap on Send must not take the focus from the message box (the keyboard would close).

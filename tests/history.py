@@ -119,6 +119,12 @@ def main():
         assert page.evaluate("document.activeElement.id") == "q"
         assert page.locator("#clear-input").is_hidden()
         page.keyboard.press("Tab")
+        # Not focused: Clear must not focus the box (no keyboard).
+        page.fill("#q", "먹다")
+        page.evaluate("document.querySelector('#q').blur()")
+        page.wait_for_timeout(400)
+        page.click("#clear-input")
+        assert page.input_value("#q") == "" and page.evaluate("document.activeElement.id") != "q"
         print("4/4 Clear button")
         ctx.close()
         browser.close()

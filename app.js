@@ -1298,9 +1298,10 @@ input.addEventListener("blur", () => setTimeout(syncQuick, 0));
 quickBar.addEventListener("pointerdown", (e) => e.preventDefault());
 quickBar.addEventListener("mousedown", (e) => e.preventDefault());
 quickClear.addEventListener("click", () => {
+  const focused = document.activeElement === input; // only keep the keyboard up if it was up
   input.value = "";
   input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.focus();
+  if (focused) input.focus();
   syncQuick();
 });
 for (const btn of quickBar.querySelectorAll(".q-ai")) {

@@ -110,6 +110,10 @@ def main():
         page.click(".chat-clear")
         assert page.input_value(".chat-input") == "" and page.locator(".chat-clear").is_hidden()
         assert page.evaluate("document.activeElement === document.querySelector('.chat-input')")  # keyboard stays up
+        type_in(page, "again")
+        page.evaluate("document.querySelector('.chat-input').blur()")
+        page.click(".chat-clear")
+        assert page.input_value(".chat-input") == "" and page.evaluate("document.activeElement !== document.querySelector('.chat-input')")  # not focused: stays unfocused
         # the buttons float above the message box at the bottom right: history, new chat, then Back (where ✦ was)
         form = page.locator(".chat-form").bounding_box()
         back = page.locator(".cb-back").bounding_box()
