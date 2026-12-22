@@ -412,7 +412,7 @@ async function search(q) {
     if (isLatin) {
       const rows = await Dict.english(query, !showOd());
       if (token !== searchToken) return;
-      showResults(query, ...(rows.length ? [el("h2", null, "Korean translations"), englishList(rows)] : [el("p", { class: "hint" }, "No results.")]));
+      showResults(query, el("h2", null, "Korean translations"), rows.length ? englishList(rows) : el("p", { class: "hint" }, "No results."));
       return;
     }
 
@@ -444,7 +444,7 @@ async function search(q) {
       parts.push(el("h2", null, "Headwords")); // always labelled: the Ask AI section follows
       parts.push(el("ul", { class: "results" }, [...exact, ...rest].map((r) => resultItem(r[0], r[1], r[2], r[3]))));
     }
-    if (!parts.length) parts.push(el("p", { class: "hint" }, "No results."));
+    if (!parts.length) parts.push(el("h2", null, "Headwords"), el("p", { class: "hint" }, "No results.")); // under its heading
     showResults(query, ...parts);
     // "Did you mean": spellings with a similar-sounding letter changed (ㄷ/ㅌ, ㅗ/ㅓ...), always
     // under the headwords. Loaded after the list is shown, and only once typing has paused.

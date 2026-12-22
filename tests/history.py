@@ -94,6 +94,7 @@ def main():
         # 3c. No results: spellings with a similar letter are tried (ㅅ/ㅆ, 받침).
         page.goto(base + "#q=먹엇다")
         page.wait_for_selector("#results h2 >> text=Did you mean", timeout=15000)
+        assert page.locator("#results h2").first.inner_text() == "Headwords" and page.locator("#results .hint").inner_text() == "No results."  # under its heading
         assert "먹다" in page.locator("#results .hw").all_inner_texts()
         # ...and it shows under the headwords even when there are headwords.
         page.goto(base + "#q=먹다다")
