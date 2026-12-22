@@ -659,7 +659,8 @@ def main():
         # A "Statistics" heading, centred; tapping a level narrows the numbers to it (and colours them), tapping it again,
         # or anywhere else, goes back to overall.
         assert page.locator(".stats-title").text_content() == "Statistics"
-        assert page.evaluate("getComputedStyle(document.querySelector('.stats-title')).textAlign") == "center"
+        t = page.locator(".stats-title span").bounding_box()
+        assert abs(t["x"] + t["width"] / 2 - 195) < 3, t  # centred
         overall = page.inner_text(".top-home .stats-line")
         page.click('.stats-level[data-level="초"]')
         assert page.locator(".stats-title").text_content() == "Statistics · Beginner"
@@ -673,6 +674,14 @@ def main():
         assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(239, 154, 154)"  # --l3
         page.mouse.click(200, 400)  # anywhere else
         assert page.locator(".stats-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
+        # With the bottom bar the statistics must fit in the room the bar leaves (nothing clipped).
+        page.evaluate("localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
+        page.reload()
+        page.wait_for_selector(".top-home .stats-level")
+        page.wait_for_timeout(400)
+        fit = page.evaluate("(() => { const i = document.querySelector('#top-info'); return [i.scrollHeight, i.clientHeight, document.querySelector('#top-row').getBoundingClientRect().height]; })()")
+        assert fit[0] <= fit[1] + 1 and fit[0] <= fit[2], fit
+        page.screenshot(path="/tmp/korean-dict-stats-bottom.png", clip={"x": 0, "y": 0, "width": 390, "height": 110})
         # signed out: no statistics
         ctx.close()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")

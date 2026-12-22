@@ -304,7 +304,7 @@ async function showStats() {
   const chosen = LEVELS.find(([code]) => code === statsLevel);
   setTopInfo(
     "home",
-    el("small", { class: "stats-title" }, "Statistics" + (chosen ? " · " + chosen[1] : "")),
+    el("div", { class: "stats-title" }, el("span", null, "Statistics" + (chosen ? " · " + chosen[1] : ""))),
     el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning"),
     el(
       "div",

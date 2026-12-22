@@ -184,14 +184,26 @@ body.bottom-bar.entry-page #top-row {
   overflow: hidden;
 }
 /* home: your word statistics */
+/* "Statistics": the same heading style as "Recent" / "Headwords", centred between two hairlines */
 .top-home .stats-title {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  text-align: center;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 0.7rem;
-  line-height: 1.1;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.top-home .stats-title::before,
+.top-home .stats-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.top-home .stats-title span {
+  flex: none;
 }
 .top-home .stats-line {
   text-align: center;
@@ -264,9 +276,8 @@ body.bottom-bar.entry-page #top-row {
 .top-search small {
   display: block;
   color: var(--muted);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 .top-search b {
   display: block;
