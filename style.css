@@ -184,8 +184,18 @@ body.bottom-bar.entry-page #top-row {
   overflow: hidden;
 }
 /* home: your word statistics */
+.top-home .stats-title {
+  display: block;
+  margin: 0;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.7rem;
+  line-height: 1.1;
+}
 .top-home .stats-line {
   text-align: center;
+  line-height: 1.25;
   font-size: 0.95rem;
   white-space: nowrap;
   overflow: hidden;
@@ -197,11 +207,29 @@ body.bottom-bar.entry-page #top-row {
 .top-home .stats-levels {
   display: flex;
   gap: 10px;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .top-home .stats-level {
   flex: 1;
   min-width: 0;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.top-home.narrowed .stats-level:not(.on) {
+  opacity: 0.45;
+}
+/* narrowed to a level: the title and numbers take its colour */
+.top-home[data-level="초"] .stats-title,
+.top-home[data-level="초"] .stats-line {
+  color: var(--l1);
+}
+.top-home[data-level="중"] .stats-title,
+.top-home[data-level="중"] .stats-line {
+  color: var(--l2);
+}
+.top-home[data-level="고"] .stats-title,
+.top-home[data-level="고"] .stats-line {
+  color: var(--l3);
 }
 .top-home .stats-bar {
   display: block;
@@ -225,9 +253,9 @@ body.bottom-bar.entry-page #top-row {
 .top-home .stats-bar i.level-고 {
   background: var(--l3);
 }
-.top-home small {
+.top-home .stats-level small {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--muted);
   font-size: 0.72rem;
   white-space: nowrap;

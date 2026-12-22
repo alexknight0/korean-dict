@@ -267,9 +267,11 @@ function showList(...nodes) {
 const topInfo = $("#top-info");
 let topKind = ""; // "home" | "search" | ""
 let statsToken = 0;
+let statsLevel = null; // "초" | "중" | "고": the statistics are narrowed to that learner level (null: overall)
 const fmt = (n) => n.toLocaleString("en");
 
 function setTopInfo(kind, ...nodes) {
+  if (kind !== "home") statsLevel = null; // leaving the home page forgets the narrowing
   topKind = kind;
   topInfo.className = kind ? "top-" + kind : "";
   setChildren(topInfo, ...nodes);
@@ -284,19 +286,25 @@ async function showStats() {
   const st = await Dict.stats().catch(() => null);
   if (!st || token !== statsToken || topKind !== "home") return;
   const all = Vocab.all();
+  const LEVELS = [["초", "Beginner"], ["중", "Intermediate"], ["고", "Advanced"]];
+  // Overall, or only the words of the chosen level.
+  const only = statsLevel ? new Set(st.lv[statsLevel] || []) : null;
   let known = 0;
   let learning = 0;
-  for (const status of all.values()) {
+  for (const [key, status] of all) {
+    if (only && !only.has(key)) continue;
     if (status === "known") known++;
     else if (status === "learning") learning++;
   }
-  const levels = [["초", "Beginner"], ["중", "Intermediate"], ["고", "Advanced"]].map(([code, name]) => {
+  const levels = LEVELS.map(([code, name]) => {
     const keys = st.lv[code] || [];
     const got = keys.reduce((n, key) => n + (all.get(key) === "known" ? 1 : 0), 0);
     return { name, code, got, total: keys.length, pct: keys.length ? Math.round((100 * got) / keys.length) : 0 };
   });
+  const chosen = LEVELS.find(([code]) => code === statsLevel);
   setTopInfo(
     "home",
+    el("small", { class: "stats-title" }, "Statistics" + (chosen ? " · " + chosen[1] : "")),
     el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning"),
     el(
       "div",
@@ -304,14 +312,31 @@ async function showStats() {
       levels.map((l) =>
         el(
           "div",
-          { class: "stats-level", title: `${l.name}: ${fmt(l.got)} of ${fmt(l.total)} words known` },
+          {
+            class: "stats-level" + (l.code === statsLevel ? " on" : ""),
+            "data-level": l.code,
+            title: `${l.name}: ${fmt(l.got)} of ${fmt(l.total)} words known`,
+            onclick: () => {
+              statsLevel = statsLevel === l.code ? null : l.code; // tap again: back to overall
+              showStats();
+            },
+          },
           el("span", { class: "stats-bar" }, el("i", { class: "level-" + l.code, style: `width:${l.pct}%` })),
           el("small", null, `${l.name} ${l.pct}%`)
         )
       )
     )
   );
+  topInfo.dataset.level = statsLevel || ""; // colours the numbers in the level's colour
+  topInfo.classList.toggle("narrowed", !!statsLevel);
 }
+
+// A tap anywhere else goes back to the overall statistics.
+document.addEventListener("click", (e) => {
+  if (topKind !== "home" || !statsLevel || e.target.closest(".stats-level")) return;
+  statsLevel = null;
+  showStats();
+});
 
 /** A list of search results for `query`: the quick buttons (Spellcheck, Ask AI) work on it. */
 function showResults(query, ...nodes) {

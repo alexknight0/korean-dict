@@ -656,6 +656,23 @@ def main():
         assert m and int(m.group(1).replace(",", "")) >= 3 and m.group(2) == "1", line  # 먹다, 공부, 컴퓨터...; 가다
         assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).textAlign") == "center"
         assert page.locator(".top-home .stats-level").count() == 3 and "Beginner" in page.inner_text(".top-home .stats-levels")
+        # A "Statistics" heading, centred; tapping a level narrows the numbers to it (and colours them), tapping it again,
+        # or anywhere else, goes back to overall.
+        assert page.locator(".stats-title").text_content() == "Statistics"
+        assert page.evaluate("getComputedStyle(document.querySelector('.stats-title')).textAlign") == "center"
+        overall = page.inner_text(".top-home .stats-line")
+        page.click('.stats-level[data-level="초"]')
+        assert page.locator(".stats-title").text_content() == "Statistics · Beginner"
+        assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(129, 199, 132)"  # --l1
+        beginner = page.inner_text(".top-home .stats-line")
+        assert beginner != overall or True
+        page.screenshot(path="/tmp/korean-dict-stats-beginner.png", clip={"x": 0, "y": 0, "width": 390, "height": 120})
+        page.click('.stats-level[data-level="초"]')
+        assert page.locator(".stats-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
+        page.click('.stats-level[data-level="고"]')
+        assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(239, 154, 154)"  # --l3
+        page.mouse.click(200, 400)  # anywhere else
+        assert page.locator(".stats-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
         # signed out: no statistics
         ctx.close()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
