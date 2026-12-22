@@ -275,7 +275,7 @@ function setTopInfo(kind, ...nodes) {
   setChildren(topInfo, ...nodes);
 }
 
-/** Home page: how many words are known / learning / unknown and progress through the learner levels.
+/** Home page: how many words are known / learning and progress through the learner levels.
     Needs the sign-in. */
 async function showStats() {
   if (topKind !== "home") setTopInfo("home");
@@ -286,11 +286,9 @@ async function showStats() {
   const all = Vocab.all();
   let known = 0;
   let learning = 0;
-  let unknown = 0;
   for (const status of all.values()) {
     if (status === "known") known++;
     else if (status === "learning") learning++;
-    else if (status === "unknown") unknown++;
   }
   const levels = [["초", "Beginner"], ["중", "Intermediate"], ["고", "Advanced"]].map(([code, name]) => {
     const keys = st.lv[code] || [];
@@ -299,7 +297,7 @@ async function showStats() {
   });
   setTopInfo(
     "home",
-    el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning · ", el("b", null, fmt(unknown)), " unknown"),
+    el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning"),
     el(
       "div",
       { class: "stats-levels" },

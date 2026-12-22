@@ -652,8 +652,8 @@ def main():
         page.goto(base + "#")
         page.wait_for_function("document.querySelector('.top-home .stats-line b')?.textContent !== '0'", timeout=30000)
         line = page.inner_text(".top-home .stats-line")
-        m = re.match(r"^([\d,]+) known · ([\d,]+) learning · ([\d,]+) unknown$", line)
-        assert m and int(m.group(1).replace(",", "")) >= 3 and m.group(2) == "1" and m.group(3) == "1", line  # 먹다, 공부, 컴퓨터...; 가다; 사랑
+        m = re.match(r"^([\d,]+) known · ([\d,]+) learning$", line)
+        assert m and int(m.group(1).replace(",", "")) >= 3 and m.group(2) == "1", line  # 먹다, 공부, 컴퓨터...; 가다
         assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).textAlign") == "center"
         assert page.locator(".top-home .stats-level").count() == 3 and "Beginner" in page.inner_text(".top-home .stats-levels")
         # signed out: no statistics
