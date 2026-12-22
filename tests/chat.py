@@ -201,6 +201,7 @@ def main():
         ASK_BOX = "#prompts [data-prompt=askPrompt] textarea"
         page.click("#settings-btn")
         page.click("#open-prompts")
+        assert page.evaluate("document.activeElement.tagName !== 'TEXTAREA'"), "a prompt box was focused automatically"
         assert "Korean tutor" in page.input_value(CHAT_BOX)
         assert "{query}" in page.input_value(SPELL_BOX) and "{query}" in page.input_value(ASK_BOX)
         page.fill(CHAT_BOX, "Answer only in pirate speak.")

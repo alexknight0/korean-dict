@@ -104,7 +104,7 @@ def main():
         page.wait_for_selector(".od-hidden button")
         page.click(".od-hidden button")
         page.wait_for_selector(".source.od")
-        assert page.locator("#settings-btn").is_hidden()  # word page: no Settings
+        assert page.locator("#settings-btn").is_visible()  # the cog is in the bar on every page
         page.evaluate("document.querySelector('#settings-btn').click()")
         assert page.is_checked("#set-korean-only")
         page.uncheck("#set-korean-only")
@@ -143,12 +143,15 @@ def main():
         page.wait_for_timeout(300)
         y_rest = li()
         gear = page.locator("#settings-btn").bounding_box()
-        assert gear["y"] < 70 and gear["y"] + gear["height"] < y_rest, (gear, y_rest)  # gear in the top room
+        assert gear["y"] > 780 and gear["x"] < 20, gear  # the cog is in the bar (bottom left), where the home icon was
+        top = page.locator("#top-info").inner_text()
+        assert top.startswith("Search: 먹"), top  # the top room shows your search
+        assert y_rest > 100  # ... and keeps the room the bar takes
         page.focus("#q")
         page.wait_for_timeout(150)
         assert page.locator("header").bounding_box()["y"] < 5  # top while typing
         assert abs(li() - y_rest) < 1.5, ("list moved when the bar went up", y_rest, li())
-        assert page.locator("#settings-btn").is_hidden()
+        assert page.locator("#settings-btn").is_visible()  # the cog moves up with the bar
         # while typing: Spellcheck, Ask AI and Clear float at the bottom (just above the keyboard)
         quick = page.locator("#quick-bar")
         assert quick.is_visible()
@@ -218,7 +221,8 @@ def main():
         page.keyboard.press("Enter")
         page.click("#results ul.results li a >> nth=0")
         page.wait_for_selector("#entry h1")
-        assert page.evaluate("document.body.classList.contains('keep-gap')")  # the room at the top is kept on entry pages too
+        assert page.locator("#top-row").is_hidden()  # a word's page has no reserved room at the top
+        assert page.locator("#entry h1").bounding_box()["y"] < 40, page.locator("#entry h1").bounding_box()
         assert quick.locator("button:visible").count() == 1 and quick.locator(".q-ask:visible").count() == 1  # entry page: just Ask AI
         assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-settings')).bottomBar") is True
         print("5/5 bar top by default; bottom-bar setting: quick buttons above the keyboard / the bar, bar drop timing")

@@ -227,6 +227,13 @@ const Dict = (() => {
     return out;
   }
 
+  /** Learner levels and hanja for the home page statistics: {lv: {초|중|고: [keys]}, hj: {key: "hanja"}}.
+      Loaded once, only when signed in (tools/stats_data.py makes it). */
+  async function stats() {
+    await init();
+    return load("stats.json.gz");
+  }
+
   /** Hanja data {char: [readings "낙 락", English meaning]} for the given characters. */
   async function hanja(chars) {
     await init();
@@ -244,5 +251,5 @@ const Dict = (() => {
     return load(`hw/${ch.codePointAt(0).toString(16)}.json.gz`);
   }
 
-  return { init, toKey, prefixRows, row, entry, aliases, baseForms, similar, english, hanja, hanjaWords };
+  return { init, toKey, prefixRows, row, entry, aliases, baseForms, similar, english, stats, hanja, hanjaWords };
 })();

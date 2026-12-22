@@ -9,6 +9,7 @@ Serves the repo on http://127.0.0.1:8769/.
 import functools
 import http.server
 import json
+import re
 import threading
 
 from playwright.sync_api import sync_playwright
@@ -644,6 +645,26 @@ def main():
         assert len(effs) == 1 and "since=" in effs[0], api.gets
         ctx.close()
         print("17/17 burst of 5 marks: immediate markers, one /effective request")
+
+        # 18. Home page statistics: known / learning / hanja, and progress through the learner levels.
+        api = FakeApi()
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#")
+        page.wait_for_function("document.querySelector('.top-home .stats-line b')?.textContent !== '0'", timeout=30000)
+        line = page.inner_text(".top-home .stats-line")
+        m = re.match(r"^([\d,]+) known · ([\d,]+) learning · ([\d,]+) hanja$", line)
+        assert m and int(m.group(1).replace(",", "")) >= 3 and m.group(2) == "1" and int(m.group(3)) >= 2, line  # 먹다, 공부, 컴퓨터...; 가다; 工夫...
+        assert page.locator(".top-home .stats-level").count() == 3 and "Beginner" in page.inner_text(".top-home .stats-levels")
+        # signed out: no statistics
+        ctx.close()
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+        page = ctx.new_page()
+        page.goto(base + "#")
+        page.wait_for_selector("#results")
+        page.wait_for_timeout(500)
+        assert page.locator(".top-home .stats-line").count() == 0
+        ctx.close()
+        print("18/18 home statistics (signed in), none when signed out")
 
         browser.close()
     assert not errors, errors

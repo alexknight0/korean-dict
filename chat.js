@@ -91,6 +91,7 @@ const ASK_MODES = {
   $("#open-prompts").addEventListener("click", () => {
     for (const sec of sections) sec.querySelector("textarea").value = settings[sec.dataset.prompt].trim() || defaults[sec.dataset.prompt];
     dialog.showModal();
+    document.activeElement?.blur(); // showModal() focuses the first prompt box (and raises the keyboard): don't
   });
   dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
 }

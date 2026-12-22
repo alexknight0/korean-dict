@@ -240,6 +240,7 @@ function paintBox(box) {
 
 /** Statuses changed (sync, sign-in or a tap): repaint what is on screen. */
 function paintVocab() {
+  if (topKind === "home") showStats();
   for (const n of document.querySelectorAll(".vs[data-vkey]")) paintMarker(n);
   for (const b of document.querySelectorAll(".vocab-box")) paintBox(b);
   // Signed out in the meantime: drop the buttons.
@@ -260,10 +261,66 @@ function showList(...nodes) {
   syncQuick();
 }
 
+// ------------------------------------------------------------------ top row
+// The room at the top of the page (as tall as the search bar with the bottom-bar setting, so nothing jumps
+// when the bar moves up) shows your word statistics on the home page and "Search: <text>" over search results.
+const topInfo = $("#top-info");
+let topKind = ""; // "home" | "search" | ""
+let statsToken = 0;
+const fmt = (n) => n.toLocaleString("en");
+
+function setTopInfo(kind, ...nodes) {
+  topKind = kind;
+  topInfo.className = kind ? "top-" + kind : "";
+  setChildren(topInfo, ...nodes);
+}
+
+/** Home page: how many words are known / learning, progress through the learner levels, and how many
+    different hanja your known words are written with (from the 기초사전 spellings). Needs the sign-in. */
+async function showStats() {
+  if (topKind !== "home") setTopInfo("home");
+  if (!Vocab.active) return;
+  const token = ++statsToken;
+  const st = await Dict.stats().catch(() => null);
+  if (!st || token !== statsToken || topKind !== "home") return;
+  const all = Vocab.all();
+  let known = 0;
+  let learning = 0;
+  const hanja = new Set();
+  for (const [key, status] of all) {
+    if (status === "known") {
+      known++;
+      for (const ch of st.hj[key] || "") hanja.add(ch);
+    } else if (status === "learning") learning++;
+  }
+  const levels = [["초", "Beginner"], ["중", "Intermediate"], ["고", "Advanced"]].map(([code, name]) => {
+    const keys = st.lv[code] || [];
+    const got = keys.reduce((n, key) => n + (all.get(key) === "known" ? 1 : 0), 0);
+    return { name, code, got, total: keys.length, pct: keys.length ? Math.round((100 * got) / keys.length) : 0 };
+  });
+  setTopInfo(
+    "home",
+    el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning · ", el("b", null, fmt(hanja.size)), " hanja"),
+    el(
+      "div",
+      { class: "stats-levels" },
+      levels.map((l) =>
+        el(
+          "div",
+          { class: "stats-level", title: `${l.name}: ${fmt(l.got)} of ${fmt(l.total)} words known` },
+          el("span", { class: "stats-bar" }, el("i", { class: "level-" + l.code, style: `width:${l.pct}%` })),
+          el("small", null, `${l.name} ${l.pct}%`)
+        )
+      )
+    )
+  );
+}
+
 /** A list of search results for `query`: the quick buttons (Spellcheck, Ask AI) work on it. */
 function showResults(query, ...nodes) {
   showList(...nodes);
   resultsEl.dataset.query = query.trim();
+  setTopInfo("search", "Search: ", el("b", null, query.trim())); // shown at the top when the bar is at the bottom
   syncQuick();
 }
 
@@ -283,6 +340,7 @@ function showHome() {
     showList(el("p", { class: "hint empty-recent" }, "Recent searches will display here"));
     document.body.classList.add("idle");
   }
+  showStats();
 }
 
 /** Every lookup, newest first, in pages of HISTORY_PAGE (#history). The search box becomes
@@ -1104,6 +1162,7 @@ function route() {
   const params = new URLSearchParams(hash);
   // A word's page has no Settings button in the top row (just the data attribution).
   document.body.classList.toggle("entry-page", params.has("w") || params.has("h"));
+  setTopInfo("");
   if (hash !== "history") leaveHistoryMode();
   if (hash === "history") {
     if (!document.body.classList.contains("history-mode")) input.value = "";
@@ -1376,6 +1435,15 @@ bottomBarBox.addEventListener("change", () => {
   applyBottomBar();
   if (document.activeElement !== input) keepGap();
 });
+
+// The version button is in Settings now; the cog gets a dot while an update is waiting.
+{
+  const ver = $("#version");
+  const gear = $("#settings-btn");
+  const sync = () => gear.toggleAttribute("data-update", ver.dataset.state === "stale" || ver.dataset.state === "updating");
+  new MutationObserver(sync).observe(ver, { attributes: true, attributeFilter: ["data-state"] });
+  sync();
+}
 
 $("#settings-btn").addEventListener("click", () => {
   koreanOnlyBox.checked = showOd();

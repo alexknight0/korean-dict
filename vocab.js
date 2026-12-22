@@ -363,6 +363,12 @@ const Vocab = (() => {
   return {
     STATUSES,
     lemmaOf,
+    /** Every word the lists have a status for: Map key -> status (for the home page statistics). */
+    all() {
+      const out = new Map();
+      for (const [k, v] of byKey) out.set(k, v.status);
+      return out;
+    },
     /** Call once with the function that loads ai.js. Starts at once when a sign-in is remembered. */
     init(loader) {
       loadAI = loader;

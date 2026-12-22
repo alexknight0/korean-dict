@@ -57,6 +57,23 @@ header {
   border-bottom: 1px solid var(--bar);
   padding: max(10px, env(safe-area-inset-top)) 14px 10px;
 }
+/* a dot on the settings cog when an update is ready (the version button lives in Settings) */
+#settings-btn {
+  position: relative;
+}
+#settings-btn[data-update]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d97706;
+}
+.setting-row .version {
+  margin-top: 6px;
+}
 /* Phones with the "Search bar at the bottom" setting (body.bottom-bar): the bar rests at
    the bottom (thumb reach) and jumps to the top while typing (body.searching), so the
    keyboard never covers it and results read top-down. Without the setting it stays at
@@ -111,30 +128,76 @@ body.idle #q {
   gap: 8px;
   margin-bottom: 4px;
 }
-#top-row #settings-btn {
+/* a word's page has no top room (it is only kept over lists, where the bar moving up would shift them) */
+body.entry-page #top-row,
+body.bottom-bar.entry-page #top-row {
+  display: none;
+}
+#top-info {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 14px;
-  margin: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--tag-bg);
-  color: var(--fg);
-  font: inherit;
+  min-width: 0;
+  overflow: hidden;
+}
+/* home: your word statistics */
+.top-home .stats-line {
   font-size: 0.95rem;
-  font-weight: 600;
-  opacity: 1;
-  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-#top-row #settings-btn svg {
-  width: 20px;
-  height: 20px;
+.top-home .stats-line b {
+  font-size: 1.05rem;
 }
-body.entry-page #top-row #settings-btn {
+.top-home .stats-levels {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+.top-home .stats-level {
+  flex: 1;
+  min-width: 0;
+}
+.top-home .stats-bar {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--tag-bg);
+  overflow: hidden;
+}
+.top-home .stats-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--muted);
+}
+.top-home .stats-bar i.level-초 {
+  background: var(--l1);
+}
+.top-home .stats-bar i.level-중 {
+  background: var(--l2);
+}
+.top-home .stats-bar i.level-고 {
+  background: var(--l3);
+}
+.top-home small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+/* search results: what you searched, when the bar is at the bottom (the bar shows it when it is on top) */
+.top-search {
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.top-search b {
+  color: var(--fg);
+}
+body:not(.bottom-bar) .top-search {
   display: none;
 }
 #entry {
