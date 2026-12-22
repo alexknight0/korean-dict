@@ -65,7 +65,8 @@ class FakeApi:
             "사랑": {"lemma": "사랑", "status": "unknown", "inferred": 0, "source": "smarter-subs", "updated_at": 3000},
             "공부": {"lemma": "공부", "status": "known", "inferred": 0, "source": "smarter-subs", "updated_at": 4000},
         }
-        self.gets = []  # every GET path, in order (/words?since= and /effective alike)
+        self.gets = []  # every GET path, in order (/words?since= and /effective alike; not the add-word lookups)
+        self.lookups = []  # GET /words/<lemma>?lang=ko (is this word / phrase in the API? for "Add word / phrase")
         self.puts = []
         self.auth = []
         self.clock = 10000
@@ -139,7 +140,10 @@ class FakeApi:
             return route.fulfill(status=int(self.mode), headers=CORS, body='{"error":"x"}', content_type="application/json")
         path = req.url[len(API):]
         if req.method == "GET":
-            self.gets.append(path)
+            if path.startswith("/words/") and "effective=1" not in path:
+                self.lookups.append(path)
+            else:
+                self.gets.append(path)
         if req.method == "GET" and path.startswith("/effective?"):
             if self.mode == "effective404":
                 return route.fulfill(status=404, headers=CORS, body='{"error":"not found"}', content_type="application/json")
@@ -222,7 +226,7 @@ def new_page(browser, base, api, signed_in, errors, refresh_ms=None, soon_ms=200
     return ctx, page
 
 
-LEARN = ".vocab-box [data-set=learning]"  # the Learning status button
+LEARN = "#entry .vocab-box [data-set=learning]"  # the Learning status button
 
 
 def markers(page):
@@ -245,7 +249,7 @@ def main():
         assert not any(n for n in page.locator("#results .vs").all_inner_texts()), "markers shown while signed out"
         page.goto(base + "#w=" + "먹다")
         page.wait_for_selector("#entry h1")
-        assert page.locator(".vocab-box").count() == 0
+        assert page.locator("#entry .vocab-box").count() == 0
         page.goto(base + "#q=먹다")
         page.wait_for_selector("#results li .hw")
         assert page.locator(".learn-row").count() == 0
@@ -277,14 +281,14 @@ def main():
         page.wait_for_selector("#results li .hw")
         page.screenshot(path="/tmp/korean-dict-vocab-results.png")
         page.goto(base + "#w=가다")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         assert page.get_attribute(LEARN, "aria-pressed") == "true"
-        assert page.get_attribute(".vocab-box [data-set=known]", "aria-pressed") == "false"
+        assert page.get_attribute("#entry .vocab-box [data-set=known]", "aria-pressed") == "false"
         print("2/17 effective lists (incl. family member, loanword), status on the entry page, Bearer token sent")
 
         # 3. Changing the status PUTs with source korean-dict and updates the page and the list.
-        page.click(".vocab-box [data-set=known]")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.click("#entry .vocab-box [data-set=known]")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         page.wait_for_timeout(200)
         assert len(api.puts) == 1, api.puts
         lemma, body, path = api.puts[0]
@@ -303,9 +307,9 @@ def main():
         assert page.locator("#results .vs[data-s=known]").first.get_attribute("title") == "Known"  # from the lists now
         # A change on the root flips its family member (공부 learning -> 공부하다 Learning) after the re-read.
         page.goto(base + "#w=공부")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         page.click(LEARN)
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#q=공부하다")
         page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent === 'Learning')")
         assert api.puts[-1][0] == "공부" and api.puts[-1][1]["status"] == "learning"
@@ -335,10 +339,10 @@ def main():
             page.wait_for_timeout(300)
             assert page.locator("#results li .hw").count() > 0
             page.goto(base + "#w=가다")
-            page.wait_for_selector(".vocab-box button")
+            page.wait_for_selector("#entry .vocab-box button")
             page.click(LEARN)  # the write fails: rolled back, message shown
             page.wait_for_selector(".vocab-msg:not(:empty)")
-            assert page.get_attribute(".vocab-box [data-set=known]", "aria-pressed") == "true"
+            assert page.get_attribute("#entry .vocab-box [data-set=known]", "aria-pressed") == "true"
             page.goto(base + "#q=가다")
         print("5/17 API unreachable / 500: cached markers, search fine, failed save rolled back")
 
@@ -351,7 +355,7 @@ def main():
         page.goto(base + "#w=가다")
         page.wait_for_selector("#entry h1")
         page.wait_for_timeout(300)
-        assert page.locator(".vocab-box").count() == 0
+        assert page.locator("#entry .vocab-box").count() == 0
         ctx.close()
         print("6/17 403: quietly signed-out behaviour")
 
@@ -359,10 +363,10 @@ def main():
         api = FakeApi()
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#w=먹다")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         assert page.get_attribute(LEARN, "aria-pressed") == "false"
         page.click(LEARN)
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         page.wait_for_timeout(200)
         assert len(api.puts) == 1 and api.puts[0][0] == "먹다", api.puts
         assert api.puts[0][1]["status"] == "learning" and api.puts[0][1]["source"] == "korean-dict", api.puts
@@ -372,7 +376,7 @@ def main():
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         box = page.locator(LEARN).bounding_box()
         assert box["height"] >= 32, box
-        order = page.evaluate("[...document.querySelectorAll('.vocab-box button')].map(b => b.dataset.set)")
+        order = page.evaluate("[...document.querySelectorAll('#entry .vocab-box button')].map(b => b.dataset.set)")
         assert order == ["unknown", "learning", "known"], order
         # Hover title says it was me.
         page.goto(base + "#q=먹다")
@@ -415,9 +419,9 @@ def main():
         assert since == 5000, (since, api.gets)  # the API's last `now` (10000) minus the 5 s overlap
         # Marking still works in the fallback (and no reason text is requested).
         page.goto(base + "#w=가다")
-        page.wait_for_selector(".vocab-box button")
-        page.click(".vocab-box [data-set=known]")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_selector("#entry .vocab-box button")
+        page.click("#entry .vocab-box [data-set=known]")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         assert not any("effective=1" in g for g in api.gets), api.gets
         ctx.close()
         print("9/17 /effective 404: falls back to /words?since= quietly")
@@ -426,14 +430,14 @@ def main():
         api = FakeApi()
         ctx, page = new_page(browser, base, api, True, errors, refresh_ms=1500)
         page.goto(base + "#w=공부하다")
-        page.wait_for_selector(".vocab-box")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_selector("#entry .vocab-box")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#w=컴퓨터")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#w=먹다")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#w=가다")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#w=없는말")
         page.wait_for_selector("#entry")
         page.wait_for_timeout(300)
@@ -460,13 +464,13 @@ def main():
         assert "사과:Known" in markers(page), markers(page)
         assert api.gets[0] == EFF, api.gets
         page.goto(base + "#w=사과")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#w=바다")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         page.goto(base + "#w=사과")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         page.click(LEARN)
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         for _ in range(30):
             if api.posts and api.gets.count(EFF) >= 2:
                 break
@@ -481,16 +485,16 @@ def main():
         # A word that is not known (사랑): no delay call.
         n = len(api.posts)
         page.goto(base + "#w=사랑")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         page.click(LEARN)
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         page.wait_for_timeout(200)
         assert len(api.posts) == n, api.posts
         # A second probably-known word marked from its entry page does the same.
         page.goto(base + "#w=바다")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         page.locator(LEARN).click()
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         for _ in range(30):
             if len(api.posts) > n:
                 break
@@ -508,13 +512,13 @@ def main():
         assert "먹다:Known" in markers(page), markers(page)
         assert api.gets[0] == EFF, api.gets
         page.goto(base + "#w=먹다")
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=known]')?.getAttribute('aria-pressed') === 'true'")
         assert not any("probably_known" in g for g in api.gets if g.startswith("/words/")), api.gets  # no-pk remembered
         page.goto(base + "#w=사과")
-        page.wait_for_selector(".vocab-box button")
+        page.wait_for_selector("#entry .vocab-box button")
         page.wait_for_timeout(300)
         page.click(LEARN)
-        page.wait_for_function("document.querySelector('.vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
         page.wait_for_timeout(300)
         assert api.puts[-1][0] == "사과" and not api.posts, (api.puts, api.posts)
         assert page.locator(".vocab-msg:not(:empty)").count() == 0
@@ -713,12 +717,26 @@ def main():
         page.click(".add-word [data-set=known]")  # then mark it as you like
         page.wait_for_function("document.querySelector('.add-word [data-set=known]').getAttribute('aria-pressed') === 'true'")
         assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "known", api.puts
-        page.goto(base + "#q=가다")  # already in the API: not overwritten
-        page.wait_for_selector(".add-word .opt-add")
+        page.goto(base + "#q=가다")  # already one of your words: shown as added, with its toggle
+        page.wait_for_selector('#results[data-query="가다"] .add-word .vocab-box')
+        assert "Already in your words" in page.inner_text(".add-word") and page.locator(".add-word .opt-add").count() == 0
+        assert page.get_attribute(".add-word [data-set=learning]", "aria-pressed") == "true"
+        # a dictionary entry with no mark of yours is not addable either (mark it on its page); a new phrase is
+        page.goto(base + "#q=학교")
+        page.wait_for_function("document.querySelector('#results[data-query=\"학교\"] .hw')")
+        assert page.locator(".add-word .opt-add").is_disabled(), "an exact dictionary entry should not be addable"
+        page.goto(base + "#q=자체 휴강 둘")
+        page.wait_for_function("document.querySelector('#results').dataset.query === '자체 휴강 둘'")
+        page.wait_for_timeout(500)
+        assert page.locator(".add-word .opt-add").is_enabled()
         n = len(api.puts)
-        page.click(".add-word .opt-add")
-        page.wait_for_selector(".add-word .vocab-box")
-        assert "Already in your words" in page.inner_text(".add-word") and len(api.puts) == n, api.puts
+        ctx.close()
+        # Another device (fresh page, same API): the phrase added above shows as added, nothing to click.
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=자체 휴강")
+        page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .vocab-box')
+        assert "Already in your words" in page.inner_text(".add-word")
+        assert page.get_attribute(".add-word [data-set=known]", "aria-pressed") == "true"  # the status set on the first device
         ctx.close()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
         page = ctx.new_page()
@@ -726,7 +744,7 @@ def main():
         page.wait_for_selector("#results .opt-spell")
         assert page.locator(".opt-add").count() == 0
         ctx.close()
-        print("19/19 add a word / phrase")
+        print("19/19 add a word / phrase, shown as added when it exists (synced through the API)")
 
         browser.close()
     assert not errors, errors

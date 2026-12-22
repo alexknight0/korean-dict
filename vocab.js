@@ -41,6 +41,7 @@ const Vocab = (() => {
   const own = new Map(); // lemma -> {status, at, done}: my taps, shown until a later read includes them
   const marked = new Set(); // keys I marked this session (for the tooltip)
   const reasons = new Map(); // lemma -> Promise<string>
+  const looked = new Map(); // lemma -> Promise<{exists, status}|null>: the API's own row for a word (add word / phrase)
   const viaOf = new Map(); // lemma -> the `via` of its last single-word read ("reviews" = probably known through reviews)
   let noPk = false; // the API has no probably_known support (learned this session): stop asking
   let noDelay = false; // POST /words/<lemma>/delay is missing (404): stop calling it
@@ -403,11 +404,34 @@ const Vocab = (() => {
     async addWord(display) {
       const lemma = lemmaOf(display);
       if (!lemma) throw new Error("nothing to add");
-      const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko`);
-      if (res && res.ok) return { added: false, lemma };
-      if (!res || res.status !== 404) throw new Error(res ? "HTTP " + res.status : "signed out");
+      looked.delete(lemma); // ask the API now, not the saved answer
+      const row = await this.lookup(display);
+      if (!row) throw new Error("couldn't reach the API");
+      if (row.exists) return { added: false, lemma };
       await this.set(display, "learning");
       return { added: true, lemma };
+    },
+    /** The API's own row for a word or phrase: {exists, status}, or null when signed out or the API fails.
+        Saved per lemma until you change it, so searching again costs nothing. This is how a word added on
+        another device shows up as added here. */
+    lookup(display) {
+      const lemma = lemmaOf(display);
+      if (!active || !lemma) return Promise.resolve(null);
+      if (!looked.has(lemma)) {
+        looked.set(lemma, (async () => {
+          try {
+            const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko`);
+            if (res && res.ok) {
+              const b = await res.json();
+              return { exists: true, status: b.word?.status || b.status };
+            }
+            if (res && res.status === 404) return { exists: false };
+          } catch {}
+          looked.delete(lemma);
+          return null;
+        })());
+      }
+      return looked.get(lemma);
     },
     /** Sets a word's status. Updates the list at once; rolls back and rejects if the API refuses. */
     async set(display, status) {
@@ -418,6 +442,7 @@ const Vocab = (() => {
         await reason(display);
         viaReviews = viaOf.get(lemma) === "reviews";
       }
+      looked.delete(lemma);
       const before = words.get(lemma);
       const beforeOwn = own.get(lemma);
       const at = Date.now();

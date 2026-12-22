@@ -241,6 +241,10 @@ function paintBox(box) {
 /** Statuses changed (sync, sign-in or a tap): repaint what is on screen. */
 function paintVocab() {
   if (topKind === "home") showStats();
+  for (const b of document.querySelectorAll(".opt-add[data-key]")) {
+    b.disabled = !addable(b.dataset.key);
+    b.title = b.disabled ? "Already an entry" : "";
+  }
   for (const n of document.querySelectorAll(".vs[data-vkey]")) paintMarker(n);
   for (const b of document.querySelectorAll(".vocab-box")) paintBox(b);
   // Signed out in the meantime: drop the buttons.
@@ -338,6 +342,13 @@ document.addEventListener("click", (e) => {
   showStats();
 });
 
+let exactHeadword = false; // the last search found a dictionary entry spelled exactly like the text
+
+/** Can this text still be added as your own word / phrase? Not when it is already a dictionary entry or one of your words. */
+function addable(key) {
+  return !exactHeadword && !Vocab.status(key);
+}
+
 /** The options at the top of a search list: Spellcheck (ask Gemini what you meant) and, signed in,
     add what you typed as a word or phrase of your own. */
 function optionRows(query) {
@@ -361,33 +372,47 @@ function optionRows(query) {
     shows its Unknown / Learning / Known toggle in the same row. */
 function addWordRow(q) {
   const li = el("li", { class: "add-word" });
+  const key = Dict.toKey(Vocab.lemmaOf(q));
   const label = () => [
     el("span", { class: "ai-title" }, "＋ Add word / phrase"),
   ];
-  const btn = el("button", { type: "button", class: "row opt-add" }, ...label());
+  const btn = el("button", { type: "button", class: "row opt-add", "data-key": key }, ...label());
+  btn.disabled = !addable(key);
+  btn.title = btn.disabled ? "Already an entry" : "";
+  /** The added state: the phrase, a note, and its Unknown / Learning / Known toggle (the row takes the whole line). */
+  const showAdded = (added) => {
+    const display = Vocab.lemmaOf(q);
+    li.classList.add("wide");
+    setChildren(
+      li,
+      el(
+        "div",
+        { class: "added" },
+        el("span", { class: "ai-title" }, display),
+        el("span", { class: "gloss" }, added ? "Added to your words as learning" : "Already in your words"),
+        vocabBox(key, display)
+      )
+    );
+  };
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     setChildren(btn, el("span", { class: "ai-title" }, "Adding…"));
     try {
       const r = await Vocab.addWord(q);
-      const display = Vocab.lemmaOf(q);
-      li.classList.add("wide"); // the added word takes the whole row
-      setChildren(
-        li,
-        el(
-          "div",
-          { class: "added" },
-          el("span", { class: "ai-title" }, display),
-          el("span", { class: "gloss" }, r.added ? "Added to your words as learning" : "Already in your words"),
-          vocabBox(Dict.toKey(display), display)
-        )
-      );
+      showAdded(r.added);
     } catch {
       btn.disabled = false;
       setChildren(btn, el("span", { class: "ai-title" }, "Couldn't add it. Tap to try again"));
     }
   });
   setChildren(li, btn);
+  // Already added before (here or on another device)? The API knows: show it as added. Waits a moment so a
+  // search that is replaced while you type costs nothing (the row is gone by then).
+  setTimeout(async () => {
+    if (!li.isConnected) return;
+    const row = await Vocab.lookup(q);
+    if (row && row.exists && li.isConnected && !li.classList.contains("wide")) showAdded(false);
+  }, 350);
   return li;
 }
 
@@ -533,6 +558,7 @@ async function enrichEnglishRow(li, r) {
 
 async function search(q) {
   const token = ++searchToken;
+  exactHeadword = false;
   entryEl.hidden = true;
   resultsEl.hidden = false;
   const query = q.trim();
@@ -558,6 +584,7 @@ async function search(q) {
 
     const rows = allRows.filter(shownRow);
     const exact = rows.filter((r) => r[0] === key);
+    exactHeadword = exact.length > 0;
     const rest = rows.filter((r) => r[0] !== key).slice(0, RESULT_LIMIT);
     const shown = new Set(rows.map((r) => r[0]));
     const baseRows = bases.filter((b) => !shown.has(b.row[0]) && shownRow(b.row));
