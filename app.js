@@ -349,8 +349,7 @@ function optionRows(query) {
       el(
         "button",
         { type: "button", class: "row opt-spell", onpointerdown: () => loadAI().catch(() => {}), onclick: () => askAI(q, "spell") },
-        el("span", { class: "ai-title" }, "✦ Spellcheck"),
-        el("span", { class: "gloss" }, q)
+        el("span", { class: "ai-title" }, "✦ Spellcheck")
       )
     ),
   ];
@@ -364,7 +363,6 @@ function addWordRow(q) {
   const li = el("li", { class: "add-word" });
   const label = () => [
     el("span", { class: "ai-title" }, "＋ Add word / phrase"),
-    el("span", { class: "gloss" }, "“" + q + "”"),
   ];
   const btn = el("button", { type: "button", class: "row opt-add" }, ...label());
   btn.addEventListener("click", async () => {

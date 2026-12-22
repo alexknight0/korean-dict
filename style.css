@@ -282,13 +282,9 @@ body.bottom-bar.entry-page #top-row {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* a line under whatever fills the room at the top, before the list starts */
-#top-row:has(> #top-info.top-home),
-#top-row:has(> #top-info.top-search) {
+/* a line under the statistics, before the list starts (Search has none: the option buttons separate it) */
+#top-row:has(> #top-info.top-home) {
   border-bottom: 1px solid var(--line);
-}
-body:not(.bottom-bar) #top-row:has(> #top-info.top-search) {
-  border-bottom: 0;
 }
 body:not(.bottom-bar) .top-search {
   display: none;
