@@ -406,8 +406,9 @@ function addWordRow(q) {
     }
   });
   setChildren(li, btn);
-  // Already added before (here or on another device)? The API knows: show it as added. Only for text that is
-  // not a dictionary entry: a dictionary word you have marked is just a word you know, not one you added. Waits a moment so a
+  // One rule for every word the API has but this dictionary doesn't: whatever its status (unknown too), and whether
+  // you added it here, on another device or another app put it there, it shows in this box with its toggle, as if
+  // you had added it (adding = putting it in the API). Dictionary entries never expand: their status is on their row. Waits a moment so a
   // search that is replaced while you type costs nothing (the row is gone by then).
   const isEntry = exactHeadword; // a dictionary entry: never expanded (its status is on its row and its page)
   setTimeout(async () => {
