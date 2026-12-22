@@ -717,10 +717,10 @@ def main():
         page.click(".add-word [data-set=known]")  # then mark it as you like
         page.wait_for_function("document.querySelector('.add-word [data-set=known]').getAttribute('aria-pressed') === 'true'")
         assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "known", api.puts
-        page.goto(base + "#q=가다")  # already one of your words: shown as added, with its toggle
-        page.wait_for_selector('#results[data-query="가다"] .add-word .vocab-box')
-        assert "Already in your words" in page.inner_text(".add-word") and page.locator(".add-word .opt-add").count() == 0
-        assert page.get_attribute(".add-word [data-set=learning]", "aria-pressed") == "true"
+        page.goto(base + "#q=가다")  # a dictionary entry you have marked: the button stays, greyed out, not expanded
+        page.wait_for_selector('#results[data-query="가다"] .add-word .opt-add')
+        page.wait_for_timeout(800)
+        assert page.locator(".add-word .opt-add").is_disabled() and page.locator(".add-word .vocab-box").count() == 0
         # a dictionary entry with no mark of yours is not addable either (mark it on its page); a new phrase is
         page.goto(base + "#q=학교")
         page.wait_for_function("document.querySelector('#results[data-query=\"학교\"] .hw')")

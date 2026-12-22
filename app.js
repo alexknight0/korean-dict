@@ -406,10 +406,12 @@ function addWordRow(q) {
     }
   });
   setChildren(li, btn);
-  // Already added before (here or on another device)? The API knows: show it as added. Waits a moment so a
+  // Already added before (here or on another device)? The API knows: show it as added. Only for text that is
+  // not a dictionary entry: a dictionary word you have marked is just a word you know, not one you added. Waits a moment so a
   // search that is replaced while you type costs nothing (the row is gone by then).
+  const isEntry = exactHeadword; // a dictionary entry: never expanded (its status is on its row and its page)
   setTimeout(async () => {
-    if (!li.isConnected) return;
+    if (!li.isConnected || isEntry) return;
     const row = await Vocab.lookup(q);
     if (row && row.exists && li.isConnected && !li.classList.contains("wide")) showAdded(false);
   }, 350);
