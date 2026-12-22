@@ -227,7 +227,7 @@ const Dict = (() => {
     return out;
   }
 
-  /** Learner levels and hanja for the home page statistics: {lv: {초|중|고: [keys]}, hj: {key: "hanja"}}.
+  /** Learner levels for the home page statistics: {lv: {초|중|고: [keys]}}.
       Loaded once, only when signed in (tools/stats_data.py makes it). */
   async function stats() {
     await init();

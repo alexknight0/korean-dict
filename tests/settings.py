@@ -144,8 +144,7 @@ def main():
         y_rest = li()
         gear = page.locator("#settings-btn").bounding_box()
         assert gear["y"] > 780 and gear["x"] < 20, gear  # the cog is in the bar (bottom left), where the home icon was
-        top = page.locator("#top-info").inner_text()
-        assert top.startswith("Search: 먹"), top  # the top room shows your search
+        assert page.locator("#top-info small").text_content() == "Search" and page.locator("#top-info b").text_content() == "먹"  # a small "Search" heading with your search under it
         assert y_rest > 100  # ... and keeps the room the bar takes
         page.focus("#q")
         page.wait_for_timeout(150)

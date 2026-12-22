@@ -275,8 +275,8 @@ function setTopInfo(kind, ...nodes) {
   setChildren(topInfo, ...nodes);
 }
 
-/** Home page: how many words are known / learning, progress through the learner levels, and how many
-    different hanja your known words are written with (from the 기초사전 spellings). Needs the sign-in. */
+/** Home page: how many words are known / learning / unknown and progress through the learner levels.
+    Needs the sign-in. */
 async function showStats() {
   if (topKind !== "home") setTopInfo("home");
   if (!Vocab.active) return;
@@ -286,12 +286,11 @@ async function showStats() {
   const all = Vocab.all();
   let known = 0;
   let learning = 0;
-  const hanja = new Set();
-  for (const [key, status] of all) {
-    if (status === "known") {
-      known++;
-      for (const ch of st.hj[key] || "") hanja.add(ch);
-    } else if (status === "learning") learning++;
+  let unknown = 0;
+  for (const status of all.values()) {
+    if (status === "known") known++;
+    else if (status === "learning") learning++;
+    else if (status === "unknown") unknown++;
   }
   const levels = [["초", "Beginner"], ["중", "Intermediate"], ["고", "Advanced"]].map(([code, name]) => {
     const keys = st.lv[code] || [];
@@ -300,7 +299,7 @@ async function showStats() {
   });
   setTopInfo(
     "home",
-    el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning · ", el("b", null, fmt(hanja.size)), " hanja"),
+    el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning · ", el("b", null, fmt(unknown)), " unknown"),
     el(
       "div",
       { class: "stats-levels" },
@@ -320,7 +319,7 @@ async function showStats() {
 function showResults(query, ...nodes) {
   showList(...nodes);
   resultsEl.dataset.query = query.trim();
-  setTopInfo("search", "Search: ", el("b", null, query.trim())); // shown at the top when the bar is at the bottom
+  setTopInfo("search", el("small", null, "Search"), el("b", null, query.trim())); // shown at the top when the bar is at the bottom
   syncQuick();
 }
 

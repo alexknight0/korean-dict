@@ -71,8 +71,53 @@ header {
   border-radius: 50%;
   background: #d97706;
 }
-.setting-row .version {
-  margin-top: 6px;
+/* Settings: "Check for update" and "Home page" side by side at the bottom. The version library drives
+   #version (state, title, a click checks or updates); its dot and pill are replaced by a plain button label. */
+.setting-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+#settings .setting-buttons > * {
+  flex: 1;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-bg);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+#settings .setting-buttons .version {
+  display: block;
+  gap: 0;
+}
+#settings .setting-buttons .version i,
+#settings .setting-buttons .version span {
+  display: none;
+}
+#settings .setting-buttons .version::before {
+  content: "Check for update";
+}
+#settings .setting-buttons .version[data-state="stale"] {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  background: #d97706;
+  border-color: #d97706;
+  color: #1b1b1b;
+}
+#settings .setting-buttons .version[data-state="stale"]::before {
+  content: "Update available";
+}
+#settings .setting-buttons .version[data-state="updating"]::before {
+  content: "Updating…";
 }
 /* Phones with the "Search bar at the bottom" setting (body.bottom-bar): the bar rests at
    the bottom (thumb reach) and jumps to the top while typing (body.searching), so the
@@ -140,6 +185,7 @@ body.bottom-bar.entry-page #top-row {
 }
 /* home: your word statistics */
 .top-home .stats-line {
+  text-align: center;
   font-size: 0.95rem;
   white-space: nowrap;
   overflow: hidden;
@@ -187,15 +233,20 @@ body.bottom-bar.entry-page #top-row {
   white-space: nowrap;
 }
 /* search results: what you searched, when the bar is at the bottom (the bar shows it when it is on top) */
-.top-search {
-  font-size: 1rem;
+.top-search small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.top-search b {
+  display: block;
+  font-size: 1.1rem;
+  color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--muted);
-}
-.top-search b {
-  color: var(--fg);
 }
 body:not(.bottom-bar) .top-search {
   display: none;
