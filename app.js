@@ -349,8 +349,8 @@ function optionRows(query) {
       el(
         "button",
         { type: "button", class: "row opt-spell", onpointerdown: () => loadAI().catch(() => {}), onclick: () => askAI(q, "spell") },
-        el("span", { class: "ai-title" }, "✦ Spellcheck ", el("span", { class: "ai-q" }, q)),
-        el("span", { class: "gloss" }, "Ask Gemini which word you probably meant")
+        el("span", { class: "ai-title" }, "✦ Spellcheck"),
+        el("span", { class: "gloss" }, q)
       )
     ),
   ];
@@ -363,8 +363,8 @@ function optionRows(query) {
 function addWordRow(q) {
   const li = el("li", { class: "add-word" });
   const label = () => [
-    el("span", { class: "ai-title" }, "＋ Add ", el("span", { class: "ai-q" }, "“" + q + "”"), " as a word / phrase"),
-    el("span", { class: "gloss" }, "Saves it to your words as learning, if it isn't there yet"),
+    el("span", { class: "ai-title" }, "＋ Add word / phrase"),
+    el("span", { class: "gloss" }, "“" + q + "”"),
   ];
   const btn = el("button", { type: "button", class: "row opt-add" }, ...label());
   btn.addEventListener("click", async () => {
@@ -373,6 +373,7 @@ function addWordRow(q) {
     try {
       const r = await Vocab.addWord(q);
       const display = Vocab.lemmaOf(q);
+      li.classList.add("wide"); // the added word takes the whole row
       setChildren(
         li,
         el(

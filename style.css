@@ -1612,33 +1612,48 @@ h2 a.link {
   margin-top: 4px;
 }
 
-/* options at the top of a search list: Spellcheck and Add as a word / phrase */
+/* options at the top of a search list: Spellcheck and Add a word / phrase, side by side */
+ul.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+ul.options li {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+}
+ul.options li.wide {
+  flex-basis: 100%;
+}
 ul.options li button.row {
   display: block;
-  padding: 10px 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   color: inherit;
 }
-ul.options li + li button.row {
-  border-top: 0;
-}
-ul.options .ai-q {
-  display: inline-block;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
+ul.options .ai-title {
+  display: block;
+  font-size: 0.95rem;
 }
 ul.options .gloss {
   display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 0.85rem;
   font-weight: 400;
 }
 ul.options .added {
-  padding: 10px 0;
-  border-top: 0;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 ul.options .added .vocab-box {
   margin-top: 8px;

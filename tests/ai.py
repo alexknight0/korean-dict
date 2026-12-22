@@ -100,7 +100,7 @@ def main():
         quick = page.locator("#quick-bar button:visible")
         assert [t.strip() for t in quick.all_text_contents()] == ["Clear", ""], quick.all_text_contents()  # Spellcheck moved into the list
         opt = page.locator("#results ul.options .opt-spell")
-        assert opt.count() == 1 and "Spellcheck 먹엇다" in opt.inner_text(), opt.all_inner_texts()
+        assert opt.count() == 1 and "Spellcheck" in opt.inner_text() and "먹엇다" in opt.inner_text(), opt.all_inner_texts()
         ask = page.locator(".q-ask").bounding_box()
         assert (ask["width"], ask["height"]) == (46, 42) and page.locator("#clear-input").bounding_box()["height"] == 42, ask  # same size with or without text
         page.wait_for_load_state("networkidle")
