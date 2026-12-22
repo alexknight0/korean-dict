@@ -304,7 +304,7 @@ async function showStats() {
   const chosen = LEVELS.find(([code]) => code === statsLevel);
   setTopInfo(
     "home",
-    el("div", { class: "stats-title" }, el("span", null, "Statistics" + (chosen ? " · " + chosen[1] : ""))),
+    el("div", { class: "top-title" }, el("span", null, "Statistics" + (chosen ? " · " + chosen[1] : ""))),
     el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning"),
     el(
       "div",
@@ -338,11 +338,65 @@ document.addEventListener("click", (e) => {
   showStats();
 });
 
+/** The options at the top of a search list: Spellcheck (ask Gemini what you meant) and, signed in,
+    add what you typed as a word or phrase of your own. */
+function optionRows(query) {
+  const q = query.trim();
+  const rows = [
+    el(
+      "li",
+      null,
+      el(
+        "button",
+        { type: "button", class: "row opt-spell", onpointerdown: () => loadAI().catch(() => {}), onclick: () => askAI(q, "spell") },
+        el("span", { class: "ai-title" }, "✦ Spellcheck ", el("span", { class: "ai-q" }, q)),
+        el("span", { class: "gloss" }, "Ask Gemini which word you probably meant")
+      )
+    ),
+  ];
+  if (Vocab.active) rows.push(addWordRow(q));
+  return el("ul", { class: "results options" }, rows);
+}
+
+/** "Add 'x' as a word / phrase": saves it to the vocabulary API as learning if it isn't there yet, then
+    shows its Unknown / Learning / Known toggle in the same row. */
+function addWordRow(q) {
+  const li = el("li", { class: "add-word" });
+  const label = () => [
+    el("span", { class: "ai-title" }, "＋ Add ", el("span", { class: "ai-q" }, "“" + q + "”"), " as a word / phrase"),
+    el("span", { class: "gloss" }, "Saves it to your words as learning, if it isn't there yet"),
+  ];
+  const btn = el("button", { type: "button", class: "row opt-add" }, ...label());
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    setChildren(btn, el("span", { class: "ai-title" }, "Adding…"));
+    try {
+      const r = await Vocab.addWord(q);
+      const display = Vocab.lemmaOf(q);
+      setChildren(
+        li,
+        el(
+          "div",
+          { class: "added" },
+          el("span", { class: "ai-title" }, display),
+          el("span", { class: "gloss" }, r.added ? "Added to your words as learning" : "Already in your words"),
+          vocabBox(Dict.toKey(display), display)
+        )
+      );
+    } catch {
+      btn.disabled = false;
+      setChildren(btn, el("span", { class: "ai-title" }, "Couldn't add it. Tap to try again"));
+    }
+  });
+  setChildren(li, btn);
+  return li;
+}
+
 /** A list of search results for `query`: the quick buttons (Spellcheck, Ask AI) work on it. */
 function showResults(query, ...nodes) {
-  showList(...nodes);
+  showList(optionRows(query), ...nodes);
   resultsEl.dataset.query = query.trim();
-  setTopInfo("search", el("small", null, "Search"), el("b", null, query.trim())); // shown at the top when the bar is at the bottom
+  setTopInfo("search", el("div", { class: "top-title" }, el("span", null, "Search")), el("div", { class: "top-line" }, query.trim())); // shown at the top when the bar is at the bottom
   syncQuick();
 }
 
@@ -354,7 +408,7 @@ function showHome() {
   if (list.length) {
     const row = ([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k));
     showList(
-      el("h2", null, "Recent"),
+      el("h2", null, "Recent", el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear")),
       el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
   } else {
@@ -422,6 +476,10 @@ function removeRecent(key, inHistory = false) {
   } else showHome();
 }
 
+function clearRecent() {
+  localStorage.removeItem("recent");
+  showHome();
+}
 
 let searchToken = 0;
 
@@ -1339,8 +1397,6 @@ input.addEventListener("blur", () => setTimeout(updateBar, 0));
 // interactive-widget=resizes-content), and sit above the search bar over a search list when
 // the keyboard is closed. Pressing one keeps focus, so the keyboard stays open for Clear.
 const quickBar = $("#quick-bar");
-const quickSpell = quickBar.querySelector('[data-mode="spell"]');
-const quickSpellText = quickSpell.querySelector(".q-text");
 const quickAsk = quickBar.querySelector('[data-mode="ask"]');
 const quickClear = $("#clear-input");
 
@@ -1363,8 +1419,6 @@ function syncQuick() {
   const chatOpen = typeof chatUI !== "undefined" && chatUI.isOpen;
   // Ask AI always shows; Spellcheck needs something to check, Clear something to clear.
   quickBar.hidden = chatOpen;
-  quickSpell.hidden = !(typing ? !!text : hasQuery);
-  quickSpellText.textContent = typing ? text : resultsEl.dataset.query || text; // "Spellcheck <what you typed>"
   quickClear.hidden = !input.value || !(typing || hasQuery);
   quickBar.classList.toggle("above-bar", !typing && settings.bottomBar);
   quickAsk.classList.toggle("prompt-like", looksLikePrompt(input.value));

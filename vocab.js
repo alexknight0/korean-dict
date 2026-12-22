@@ -398,6 +398,17 @@ const Vocab = (() => {
     mine(key) { return active && marked.has(key); },
     /** Why the word has its status ("family of 공부", ...): "" when unknown, unavailable or on failure. */
     reason,
+    /** Adds a word or phrase of your own (one the dictionary may not have): when the API has no row for it
+        yet, it is saved as learning; when it has one, nothing changes. Resolves {added, lemma}. */
+    async addWord(display) {
+      const lemma = lemmaOf(display);
+      if (!lemma) throw new Error("nothing to add");
+      const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko`);
+      if (res && res.ok) return { added: false, lemma };
+      if (!res || res.status !== 404) throw new Error(res ? "HTTP " + res.status : "signed out");
+      await this.set(display, "learning");
+      return { added: true, lemma };
+    },
     /** Sets a word's status. Updates the list at once; rolls back and rejects if the API refuses. */
     async set(display, status) {
       const lemma = lemmaOf(display);

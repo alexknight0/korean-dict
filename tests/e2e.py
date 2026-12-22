@@ -63,7 +63,7 @@ def main():
         type_query(page, "먹다")
         r = results(page)
         assert r and r[0] == "먹다", r
-        gloss = page.locator("#results li .gloss").first.inner_text()
+        gloss = page.locator("#results ul.results:not(.options) li .gloss").first.inner_text()
         assert "eat" in gloss, gloss
         ys = [b["y"] for b in (l.bounding_box() for l in page.locator("#results ul.results li").all()[:3])]
         assert ys[0] < ys[1] < ys[2], ys  # top-down

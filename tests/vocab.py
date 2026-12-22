@@ -167,6 +167,12 @@ class FakeApi:
             if pk:
                 body["reviews"] = {**self.reviews.get(lemma, {"count": 0, "longest": None}), "required": 60, "items_needed": 5}
             return route.fulfill(headers=CORS, body=json.dumps(body), content_type="application/json")
+        if req.method == "GET" and path.startswith("/words/") and "effective=1" not in path:
+            from urllib.parse import unquote
+            lemma = unquote(path.split("?")[0].split("/words/")[1])
+            if lemma in self.db:
+                return route.fulfill(headers=CORS, body=json.dumps({"lang": "ko", "word": self.db[lemma]}), content_type="application/json")
+            return route.fulfill(status=404, headers=CORS, body='{"error":"not found"}', content_type="application/json")
         if req.method == "GET" and path.startswith("/words?"):
             since = int(path.split("since=")[1].split("&")[0])
             words = [w for w in self.db.values() if w["updated_at"] >= since]
@@ -658,22 +664,22 @@ def main():
         assert page.locator(".top-home .stats-level").count() == 3 and "Beginner" in page.inner_text(".top-home .stats-levels")
         # A "Statistics" heading, centred; tapping a level narrows the numbers to it (and colours them), tapping it again,
         # or anywhere else, goes back to overall.
-        assert page.locator(".stats-title").text_content() == "Statistics"
-        t = page.locator(".stats-title span").bounding_box()
+        assert page.locator(".top-title").text_content() == "Statistics"
+        t = page.locator(".top-title span").bounding_box()
         assert abs(t["x"] + t["width"] / 2 - 195) < 3, t  # centred
         overall = page.inner_text(".top-home .stats-line")
         page.click('.stats-level[data-level="초"]')
-        assert page.locator(".stats-title").text_content() == "Statistics · Beginner"
+        assert page.locator(".top-title").text_content() == "Statistics · Beginner"
         assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(129, 199, 132)"  # --l1
         beginner = page.inner_text(".top-home .stats-line")
         assert beginner != overall or True
         page.screenshot(path="/tmp/korean-dict-stats-beginner.png", clip={"x": 0, "y": 0, "width": 390, "height": 120})
         page.click('.stats-level[data-level="초"]')
-        assert page.locator(".stats-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
+        assert page.locator(".top-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
         page.click('.stats-level[data-level="고"]')
         assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(239, 154, 154)"  # --l3
         page.mouse.click(200, 400)  # anywhere else
-        assert page.locator(".stats-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
+        assert page.locator(".top-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
         # With the bottom bar the statistics must fit in the room the bar leaves (nothing clipped).
         page.evaluate("localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
         page.reload()
@@ -692,6 +698,35 @@ def main():
         assert page.locator(".top-home .stats-line").count() == 0
         ctx.close()
         print("18/18 home statistics (signed in), none when signed out")
+
+        # 19. "Add as a word / phrase": a phrase the API doesn't have is PUT as learning and gets a status toggle;
+        #     one it already has is left alone. Signed out: no such option.
+        api = FakeApi()
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=자체 휴강")
+        page.wait_for_selector(".add-word .opt-add")
+        page.click(".add-word .opt-add")
+        page.wait_for_selector(".add-word .vocab-box")
+        assert len(api.puts) == 1 and api.puts[0][0] == "자체 휴강" and api.puts[0][1]["status"] == "learning" and api.puts[0][1]["source"] == "korean-dict", api.puts
+        assert "Added to your words" in page.inner_text(".add-word")
+        assert page.get_attribute(".add-word [data-set=learning]", "aria-pressed") == "true"
+        page.click(".add-word [data-set=known]")  # then mark it as you like
+        page.wait_for_function("document.querySelector('.add-word [data-set=known]').getAttribute('aria-pressed') === 'true'")
+        assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "known", api.puts
+        page.goto(base + "#q=가다")  # already in the API: not overwritten
+        page.wait_for_selector(".add-word .opt-add")
+        n = len(api.puts)
+        page.click(".add-word .opt-add")
+        page.wait_for_selector(".add-word .vocab-box")
+        assert "Already in your words" in page.inner_text(".add-word") and len(api.puts) == n, api.puts
+        ctx.close()
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+        page = ctx.new_page()
+        page.goto(base + "#q=자체 휴강")
+        page.wait_for_selector("#results .opt-spell")
+        assert page.locator(".opt-add").count() == 0
+        ctx.close()
+        print("19/19 add a word / phrase")
 
         browser.close()
     assert not errors, errors

@@ -123,7 +123,7 @@ def main():
         assert page.locator("header").bounding_box()["y"] == 0  # default: top
         assert page.get_attribute("#q", "placeholder") == "Search / Ask Gemini"
         page.fill("#q", "먹")
-        page.wait_for_selector("#results ul.results li a")
+        page.wait_for_selector('#results[data-query="먹"] ul.results li a')
         y0 = page.locator("#results ul.results li").first.bounding_box()["y"]
         page.keyboard.press("Enter")
         page.wait_for_timeout(200)
@@ -144,8 +144,8 @@ def main():
         y_rest = li()
         gear = page.locator("#settings-btn").bounding_box()
         assert gear["y"] > 780 and gear["x"] < 20, gear  # the cog is in the bar (bottom left), where the home icon was
-        assert page.locator("#top-info small").text_content() == "Search" and page.locator("#top-info b").text_content() == "먹"  # a small "Search" heading with your search under it
-        assert y_rest > 100  # ... and keeps the room the bar takes
+        assert page.locator("#top-info .top-title").text_content() == "Search" and page.locator("#top-info .top-line").text_content() == "먹"  # a small "Search" heading with your search under it
+        assert y_rest > 60  # ... and keeps the room the bar takes
         page.focus("#q")
         page.wait_for_timeout(150)
         assert page.locator("header").bounding_box()["y"] < 5  # top while typing
@@ -154,7 +154,7 @@ def main():
         # while typing: Spellcheck, Ask AI and Clear float at the bottom (just above the keyboard)
         quick = page.locator("#quick-bar")
         assert quick.is_visible()
-        assert [t.replace("\xa0", " ").strip() for t in quick.locator("button:visible").all_text_contents()][1:] == ["Clear", ""]
+        assert [t.strip() for t in quick.locator("button:visible").all_text_contents()] == ["Clear", ""]
         qb = quick.bounding_box()
         assert abs(qb["y"] + qb["height"] - 834) < 2, qb
         page.keyboard.press("Enter")  # blur: bar drops to the bottom
@@ -181,7 +181,7 @@ def main():
         page.goto(base + "#q=먹")
         page.wait_for_selector("#results ul.results li a")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
-        quick.locator(".q-ai >> nth=1").click()
+        quick.locator(".q-ask").click()
         page.wait_for_selector("#chat:not([hidden])")  # Ask AI opened the chat, with the text in its box
         assert page.input_value(".chat-input") == "먹"
         page.go_back()

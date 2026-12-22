@@ -98,7 +98,9 @@ def main():
         page.wait_for_selector("#results .hint, #results ul.results")
         assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
         quick = page.locator("#quick-bar button:visible")
-        assert [t.replace("\xa0", " ").strip() for t in quick.all_text_contents()] == ["✦ Spellcheck 먹엇다", "Clear", ""], quick.all_text_contents()
+        assert [t.strip() for t in quick.all_text_contents()] == ["Clear", ""], quick.all_text_contents()  # Spellcheck moved into the list
+        opt = page.locator("#results ul.options .opt-spell")
+        assert opt.count() == 1 and "Spellcheck 먹엇다" in opt.inner_text(), opt.all_inner_texts()
         ask = page.locator(".q-ask").bounding_box()
         assert (ask["width"], ask["height"]) == (46, 42) and page.locator("#clear-input").bounding_box()["height"] == 42, ask  # same size with or without text
         page.wait_for_load_state("networkidle")
@@ -106,7 +108,7 @@ def main():
         print("1/4 no Ask AI section; quick buttons; SDK not loaded until pressed")
 
         # 2. Spellcheck opens a chat that signs in, asks for a key, then streams the answer.
-        page.click("#quick-bar [data-mode=spell]")
+        page.click("#results .opt-spell")
         page.wait_for_selector("#chat .ai-key")
         assert page.locator("#chat").is_visible()
         assert page.inner_text(".chat-msg.user") == "Spellcheck 먹엇다"  # the chat shows the short label

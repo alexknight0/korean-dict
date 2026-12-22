@@ -230,7 +230,7 @@ def main():
         page.goto(base + "#q=사랑")
         page.wait_for_selector('#results[data-query="사랑"]', state="attached")
         n = len(calls)
-        page.click("#quick-bar [data-mode=spell]")
+        page.click("#results .opt-spell")
         for _ in range(50):
             if len(calls) > n:
                 break

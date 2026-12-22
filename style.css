@@ -184,8 +184,8 @@ body.bottom-bar.entry-page #top-row {
   overflow: hidden;
 }
 /* home: your word statistics */
-/* "Statistics": the same heading style as "Recent" / "Headwords", centred between two hairlines */
-.top-home .stats-title {
+/* The title of what fills the room at the top ("Statistics", "Search"): centred between two hairlines */
+.top-title {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -195,14 +195,14 @@ body.bottom-bar.entry-page #top-row {
   font-weight: 600;
   line-height: 1.2;
 }
-.top-home .stats-title::before,
-.top-home .stats-title::after {
+.top-title::before,
+.top-title::after {
   content: "";
   flex: 1;
   height: 1px;
   background: var(--line);
 }
-.top-home .stats-title span {
+.top-title span {
   flex: none;
 }
 .top-home .stats-line {
@@ -231,15 +231,15 @@ body.bottom-bar.entry-page #top-row {
   opacity: 0.45;
 }
 /* narrowed to a level: the title and numbers take its colour */
-.top-home[data-level="초"] .stats-title,
+.top-home[data-level="초"] .top-title,
 .top-home[data-level="초"] .stats-line {
   color: var(--l1);
 }
-.top-home[data-level="중"] .stats-title,
+.top-home[data-level="중"] .top-title,
 .top-home[data-level="중"] .stats-line {
   color: var(--l2);
 }
-.top-home[data-level="고"] .stats-title,
+.top-home[data-level="고"] .top-title,
 .top-home[data-level="고"] .stats-line {
   color: var(--l3);
 }
@@ -273,29 +273,22 @@ body.bottom-bar.entry-page #top-row {
   white-space: nowrap;
 }
 /* search results: what you searched, when the bar is at the bottom (the bar shows it when it is on top) */
-.top-search small {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-.top-search small::before,
-.top-search small::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-}
-.top-search b {
-  display: block;
+.top-search .top-line {
   text-align: center;
-  font-size: 1.1rem;
-  color: var(--fg);
+  line-height: 1.25;
+  font-size: 1.05rem;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* a line under whatever fills the room at the top, before the list starts */
+#top-row:has(> #top-info.top-home),
+#top-row:has(> #top-info.top-search) {
+  border-bottom: 1px solid var(--line);
+}
+body:not(.bottom-bar) #top-row:has(> #top-info.top-search) {
+  border-bottom: 0;
 }
 body:not(.bottom-bar) .top-search {
   display: none;
@@ -393,7 +386,7 @@ h1 {
   font-size: 2rem;
   margin: 12px 0 4px;
 }
-/* Headings: centred between two hairlines (the same as "Statistics" at the top of the home page).
+/* Headings: left aligned, with a thin line running on to the right (buttons such as Clear stay at the end).
    The reader-group banners and the dialog titles keep their own looks. */
 h2 {
   font-size: 0.85rem;
@@ -401,21 +394,22 @@ h2 {
   color: var(--muted);
   margin: 18px 0 6px;
   display: flex;
-  justify-content: center;
   align-items: center;
   gap: 10px;
-  text-align: center;
 }
-h2::before,
 h2::after {
   content: "";
+  order: 1;
   flex: 1;
   height: 1px;
   background: var(--line);
 }
-h2.group-h::before,
+h2 > .h2-actions,
+h2 > button,
+h2 > a {
+  order: 2;
+}
 h2.group-h::after,
-dialog h2::before,
 dialog h2::after {
   display: none;
 }
@@ -1536,7 +1530,7 @@ h2 a.link {
   text-decoration: none;
 }
 
-/* Spellcheck <your text> at the far left, Clear and the ✦ (Ask AI) at the right: above the keyboard
+/* Clear and the ✦ (Ask AI) at the right: above the keyboard
    while typing, above the bar otherwise (phones) */
 #quick-bar {
   position: fixed;
@@ -1557,20 +1551,6 @@ h2 a.link {
   display: flex;
   gap: 8px;
   flex: none;
-}
-#quick-bar .q-spell {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  max-width: calc(100% - 130px);
-}
-#quick-bar .q-spell > span {
-  white-space: nowrap;
-}
-#quick-bar .q-spell .q-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 #quick-bar .q-ask {
   display: flex;
@@ -1630,4 +1610,36 @@ h2 a.link {
 
 .did-you-mean {
   margin-top: 4px;
+}
+
+/* options at the top of a search list: Spellcheck and Add as a word / phrase */
+ul.options li button.row {
+  display: block;
+  padding: 10px 0;
+  color: inherit;
+}
+ul.options li + li button.row {
+  border-top: 0;
+}
+ul.options .ai-q {
+  display: inline-block;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+ul.options .gloss {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+ul.options .added {
+  padding: 10px 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+ul.options .added .vocab-box {
+  margin-top: 8px;
 }
