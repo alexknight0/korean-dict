@@ -86,7 +86,12 @@ def main():
         # 3. Back to recent; Clear empties recent and the full history.
         page.goto(base + "#")
         page.wait_for_function("document.querySelectorAll('#results ul.results li').length === 50")
-        page.click("#results h2 button.link")
+        page.wait_for_timeout(1200)  # past the keyboard-recommit guard after the Enter above
+        assert page.locator("#results h2 button").count() == 0  # no Clear on the recent list
+        page.goto(base + "#history")
+        page.wait_for_selector("#results h2 button.link")
+        page.wait_for_timeout(500)
+        page.click("#results h2 button.link")  # "Clear all" on the history page
         page.wait_for_selector(".empty-recent")
         assert page.evaluate("localStorage.getItem('recent')") is None
         print("3/4 Clear removes the full history too")

@@ -354,7 +354,7 @@ function showHome() {
   if (list.length) {
     const row = ([k, d, g]) => resultItem(k, d, g, null, null, () => removeRecent(k));
     showList(
-      el("h2", null, "Recent", el("button", { class: "link", type: "button", onclick: clearRecent }, "Clear")),
+      el("h2", null, "Recent"),
       el("ul", { class: "results" }, list.slice(0, RECENT_SHOWN).map(row))
     );
   } else {
@@ -422,10 +422,6 @@ function removeRecent(key, inHistory = false) {
   } else showHome();
 }
 
-function clearRecent() {
-  localStorage.removeItem("recent");
-  showHome();
-}
 
 let searchToken = 0;
 

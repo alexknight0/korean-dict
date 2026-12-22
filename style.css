@@ -274,13 +274,23 @@ body.bottom-bar.entry-page #top-row {
 }
 /* search results: what you searched, when the bar is at the bottom (the bar shows it when it is on top) */
 .top-search small {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
   font-size: 0.85rem;
   font-weight: 600;
 }
+.top-search small::before,
+.top-search small::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
 .top-search b {
   display: block;
+  text-align: center;
   font-size: 1.1rem;
   color: var(--fg);
   white-space: nowrap;
@@ -383,14 +393,31 @@ h1 {
   font-size: 2rem;
   margin: 12px 0 4px;
 }
+/* Headings: centred between two hairlines (the same as "Statistics" at the top of the home page).
+   The reader-group banners and the dialog titles keep their own looks. */
 h2 {
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--muted);
   margin: 18px 0 6px;
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+h2::before,
+h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+h2.group-h::before,
+h2.group-h::after,
+dialog h2::before,
+dialog h2::after {
+  display: none;
 }
 h3 {
   font-size: 1.3rem;
@@ -599,10 +626,6 @@ h3 .level {
 .source {
   margin-top: 8px;
 }
-.source > h2 {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 4px;
-}
 .word {
   margin: 4px 0 14px;
 }
@@ -766,9 +789,6 @@ a.src {
   margin-left: 6px;
   color: var(--muted);
   opacity: 0.8;
-}
-.source > h2 {
-  justify-content: flex-start;
 }
 
 /* entry page groups: learner (English) dictionaries, then Korean-only ones.
