@@ -410,7 +410,7 @@ async function showStats() {
 
 /** Candidates: hanja in a word you are learning and in a few words you know (1 to 4: a hanja in dozens of your
     words teaches you nothing new). Ranked by how recently you started learning the word, newest first: a word you
-    have just met gets the hook while it is fresh. The 10 freshest rotate by day (↻ for the next). If no hanja has
+    have just met gets the hook while it is fresh. The freshest is shown (↻ steps through the next 9). If no hanja has
     so few known words, any number will do. */
 function pickHanjaTip(st, statuses, learningAt, shift) {
   const level = new Map();
@@ -439,8 +439,7 @@ function pickHanjaTip(st, statuses, learningAt, shift) {
   const few = all.filter((c) => c.known.length <= 4);
   const cands = (few.length ? few : all).sort((a, b) => b.at - a.at || a.known.length - b.known.length || a.ch.localeCompare(b.ch));
   const top = cands.slice(0, 10);
-  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
-  const tip = top[(day + shift) % top.length];
+  const tip = top[shift % top.length]; // the freshest first; ↻ steps through the rest
   const order = (a, b) => (level.get(a) ?? 3) - (level.get(b) ?? 3) || a.localeCompare(b, "ko");
   tip.learning.sort((a, b) => (learningAt.get(b) || 0) - (learningAt.get(a) || 0) || order(a, b)); // the freshest first
   tip.known.sort(order);
