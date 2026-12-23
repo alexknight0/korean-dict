@@ -259,7 +259,8 @@ function paintVariant(box) {
   const on = Vocab.variantsAvailable;
   const v = on ? Vocab.variant(lemma, sense) : null;
   const state = !on ? "off" : v ? "added:" + v.status : "none";
-  box.hidden = !on;
+  // A word with only one meaning has nothing to learn separately: no ⋮ (unless that meaning was added before).
+  box.hidden = !on || (!v && box.dataset.only === "1");
   if (box.dataset.state === state) return;
   box.dataset.state = state;
   const msg = (box.msg ||= el("span", { class: "vocab-msg", role: "status" })); // kept across repaints, so a failure message survives the rollback
@@ -1432,6 +1433,12 @@ async function showEntry(key) {
       })()
     );
     window.scrollTo(0, 0);
+    // Only one meaning on the page: "Learn this meaning separately" makes no sense there.
+    const meaningBoxes = [...entryEl.querySelectorAll(".variant-box")].filter((b) => !b.closest(".variant-custom"));
+    if (meaningBoxes.length === 1) {
+      meaningBoxes[0].dataset.only = "1";
+      paintVariant(meaningBoxes[0]);
+    }
     highlightWord(entryEl, [key], display).catch((err) => console.warn("highlight:", err));
     const r = await Dict.row(key).catch(() => null);
     remember(key, display, r ? r[2] : "");
@@ -1753,29 +1760,37 @@ for (const btn of quickBar.querySelectorAll(".q-ai")) {
   });
 }
 
-// Dismissing the keyboard (Android back/down button, iOS swipe) leaves the box focused,
-// so when the viewport grows back, blur the box so the bar returns to the bottom (only
-// with the bottom bar; at the top nothing moves).
+// Dismissing the keyboard (Android back/down button, iOS swipe) leaves the box focused, so when the viewport grows
+// back, blur the box (the bar returns to the bottom, and no cursor is left blinking without a keyboard).
+// fullHeight is the tallest viewport seen at this width (a keyboard only ever makes it shorter), so it stays right
+// when the keyboard was already up as the box got the focus, e.g. coming back from the chat with its keyboard open.
+let fullWidth = vv ? vv.width : 0;
+function trackFull() {
+  if (Math.abs(vv.width - fullWidth) > 1) {
+    fullWidth = vv.width; // rotation: start again
+    fullHeight = vv.height;
+  } else if (vv.height > fullHeight) fullHeight = vv.height;
+}
 if (vv) {
   vv.addEventListener("resize", () => {
+    trackFull();
     if (barTimer) {
       if (vv.height >= fullHeight - 8) moveBar(); // keyboard gone: move now
       return;
     }
     if (document.activeElement !== input) {
-      fullHeight = vv.height; // rotation etc.
       keyboardOpen = false;
       return;
     }
-    if (vv.height > fullHeight) fullHeight = vv.height;
     if (vv.height < fullHeight - KEYBOARD_MIN) keyboardOpen = true;
     else if (keyboardOpen && vv.height > fullHeight - KEYBOARD_MIN / 2) {
       keyboardOpen = false;
-      if (settings.bottomBar) input.blur();
+      input.blur();
     }
   });
   input.addEventListener("focus", () => {
-    if (!keyboardOpen && vv.height > fullHeight) fullHeight = vv.height;
+    trackFull();
+    keyboardOpen = vv.height < fullHeight - KEYBOARD_MIN; // the keyboard may already be up (from the chat)
   });
 }
 

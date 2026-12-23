@@ -192,6 +192,27 @@ def main():
         y1 = page.locator("#results ul.results li").first.bounding_box()["y"]
         page.focus("#q")
         page.wait_for_timeout(100)
+        # Chat with its keyboard up -> Back (the search box gets the focus, keyboard still up) -> dismiss the keyboard:
+        # the box must lose the focus and the bar go back down (it stayed at the top with a blinking cursor).
+        page.route("https://www.gstatic.com/**", lambda r: r.abort())
+        page.evaluate("document.querySelector('#q').blur()")
+        page.wait_for_timeout(300)
+        page.click("#quick-bar .q-ask")
+        page.wait_for_selector("#chat:not([hidden])")
+        page.focus(".chat-input")
+        page.set_viewport_size({"width": 390, "height": 500})  # its keyboard opens
+        page.wait_for_timeout(150)
+        page.click(".cb-back")
+        page.wait_for_selector("#chat", state="hidden")
+        page.wait_for_function("document.activeElement.id === 'q'")
+        page.wait_for_timeout(150)
+        page.set_viewport_size({"width": 390, "height": 844})  # keyboard dismissed
+        page.wait_for_timeout(1000)
+        box = page.locator("header").bounding_box()
+        assert page.evaluate("document.activeElement.id") != "q" and abs(box["y"] + box["height"] - 844) < 2, (box, page.evaluate("document.activeElement.id"))
+        page.unroute("https://www.gstatic.com/**")
+        errors[:] = [e for e in errors if "ERR_FAILED" not in e and "Failed to fetch dynamically imported module" not in e]
+
         # Switching apps while typing: the keyboard goes, the bar must come back down.
         page.focus("#q")
         page.wait_for_timeout(100)

@@ -897,7 +897,14 @@ def main():
         assert page.locator(f'#entry .variant-box[data-sense="{sense}"] .variant-added').count() == 0 and not api.variants
         api.fail_variants = False
         ctx.close()
-        print("20a/20 variants: buttons per meaning, added state, synced to another device, Known, Remove, rollback")
+        # a word with only one meaning: no ⋮ (음악 has one meaning with an English gloss)
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#w=음악")
+        page.wait_for_selector("#entry .variant-box", state="attached")
+        page.wait_for_timeout(500)
+        assert page.locator("#entry .variant-menu:visible").count() == 0, page.locator("#entry .variant-box").count()
+        ctx.close()
+        print("20a/20 variants: buttons per meaning, added state, synced to another device, Known, Remove, rollback, none for one meaning")
 
         # own meaning: id c<base36 fnv1a>, listed under the title with its toggle and Remove
         ctx, page = new_page(browser, base, api, True, errors)

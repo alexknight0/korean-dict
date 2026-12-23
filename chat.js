@@ -115,8 +115,33 @@ const chatUI = (() => {
   let busy = false;
   let stopper = null; // AbortController of the reply being streamed
 
+  // A new empty chat (New) is kept too, on its own, so going back to the dictionary and returning shows it again.
+  // Only one: pressing New on an empty chat keeps that one. It becomes a normal saved chat with its first message.
+  const EMPTY_KEY = "korean-dict-chat-empty";
+  function loadEmpty() {
+    try {
+      const e = JSON.parse(localStorage.getItem(EMPTY_KEY) || "null");
+      return e && e.id && Array.isArray(e.messages) && !e.messages.length ? e : null;
+    } catch {
+      return null;
+    }
+  }
+  function saveEmpty(conv) {
+    try {
+      if (conv) localStorage.setItem(EMPTY_KEY, JSON.stringify(conv));
+      else localStorage.removeItem(EMPTY_KEY);
+    } catch {}
+  }
+  /** The most recent conversation: a saved one, or the empty one from New if that is newer. */
+  function latestChat() {
+    const saved = loadChats().sort((a, b) => b.at - a.at)[0] || null;
+    const empty = loadEmpty();
+    return empty && (!saved || empty.at >= saved.at) ? empty : saved;
+  }
+
   function persist() {
     if (!current.messages.length) return;
+    if (loadEmpty()?.id === current.id) saveEmpty(null); // the empty chat got its first message
     chats = chats.filter((c) => c.id !== current.id);
     current.at = Date.now();
     chats.push(current);
@@ -378,10 +403,11 @@ const chatUI = (() => {
       // The ✦ button: your most recent conversation (a new one if there is none), with what you typed
       // in the message box. The context it sees is the page you are on now.
       chats = loadChats();
-      const latest = chats.slice().sort((x, y) => y.at - x.at)[0];
+      const latest = latestChat(); // (the empty chat from New counts, if it is the newest)
       if (latest) {
         current = latest;
         current.ctx = ctx;
+        if (!latest.messages.length && query) current.preamble = { label: label(query), text: prompt(query) };
       } else {
         current = freshChat(ctx);
         if (query) current.preamble = { label: label(query), text: prompt(query) };
@@ -398,7 +424,11 @@ const chatUI = (() => {
 
   function newChat() {
     if (busy) return;
-    current = freshChat(pageContext());
+    // Already on an empty chat: keep it (no pile of empty chats), just about the page you came from.
+    if (!current || current.messages.length) current = freshChat(pageContext());
+    else current.ctx = pageContext();
+    current.at = Date.now();
+    saveEmpty(current);
     showConversation();
     field.focus();
   }
@@ -407,9 +437,15 @@ const chatUI = (() => {
     if (!panel.hidden) return;
     const ctx = pageContext();
     chats = loadChats();
-    // Back to the last conversation about this same page, if there is one.
-    if (!current || current.ctx.hash !== ctx.hash) current = chats.find((c) => c.ctx.hash === ctx.hash && c.messages.length) || freshChat(ctx);
-    else if (!current.messages.length) current = freshChat(ctx);
+    const latest = latestChat();
+    if (latest && !latest.messages.length) {
+      // The empty chat from New is the newest: back to it, about this page.
+      current = latest;
+      current.ctx = ctx;
+    } else if (!current || current.ctx.hash !== ctx.hash) {
+      // Back to the last conversation about this same page, if there is one.
+      current = chats.find((c) => c.ctx.hash === ctx.hash && c.messages.length) || freshChat(ctx);
+    } else if (!current.messages.length) current = freshChat(ctx);
     panel.hidden = false;
     document.body.classList.add("chat-open");
     history.pushState({ chat: true }, "");

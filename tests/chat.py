@@ -184,6 +184,7 @@ def main():
         assert len(json.loads(page.evaluate("localStorage.getItem('korean-dict-chats')"))) == 1
         print("4/6 history list: open, delete")
 
+
         # 5. Back button closes the chat; reopening resumes the chat for this page; a Korean link opens a search.
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
@@ -278,6 +279,29 @@ def main():
         assert box["x"] > 600 and box["height"] == 800, box
         print("6/6 model fallback, side panel on wide screens")
 
+        # 7. New, Back, open again: the empty new chat is shown, not the last one. New on an empty chat makes no more.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(base + "#w=먹다")
+        page.wait_for_selector("#entry h1")
+        open_chat(page)
+        page.click('[aria-label="New chat"]')
+        n_saved = len(json.loads(page.evaluate("localStorage.getItem('korean-dict-chats')")))
+        empty_id = page.evaluate("JSON.parse(localStorage.getItem('korean-dict-chat-empty')).id")
+        page.click('[aria-label="New chat"]')
+        page.click('[aria-label="New chat"]')
+        assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-chat-empty')).id") == empty_id  # still the one empty chat
+        assert len(json.loads(page.evaluate("localStorage.getItem('korean-dict-chats')"))) == n_saved
+        page.click(".cb-back")
+        page.wait_for_selector("#chat", state="hidden")
+        open_chat(page)
+        assert page.locator(".chat-msg").count() == 0 and page.inner_text(".chat-log").strip() == "Ask anything."
+        page.click("#quick-bar [data-mode=ask]") if page.locator("#chat").is_hidden() else None
+        type_in(page, "first in the new chat")
+        page.click(".chat-send")
+        page.wait_for_function("!document.querySelector('#chat.busy')")
+        assert page.evaluate("localStorage.getItem('korean-dict-chat-empty')") is None  # it became a normal saved chat
+        assert len(json.loads(page.evaluate("localStorage.getItem('korean-dict-chats')"))) == n_saved + 1
+        print("7/7 the empty new chat is kept (one only) and reopened")
         browser.close()
     errors = [e for e in errors if "503" not in e]  # the fake overload
     errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
