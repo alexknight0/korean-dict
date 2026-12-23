@@ -192,6 +192,18 @@ def main():
         y1 = page.locator("#results ul.results li").first.bounding_box()["y"]
         page.focus("#q")
         page.wait_for_timeout(100)
+        # Switching apps while typing: the keyboard goes, the bar must come back down.
+        page.focus("#q")
+        page.wait_for_timeout(100)
+        assert page.locator("header").bounding_box()["y"] < 60
+        page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+        page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'visible', configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(300)
+        box = page.locator("header").bounding_box()
+        assert abs(box["y"] + box["height"] - 844) < 2 and page.evaluate("document.activeElement.id") != "q", box
+        page.evaluate("scrollTo(0, 0)")
+        page.focus("#q")
+        page.wait_for_timeout(100)
         # Enter while the keyboard is open: the bar waits at the top until the keyboard has
         # closed (viewport back to full height), then moves in one step.
         page.set_viewport_size({"width": 390, "height": 500})  # keyboard opens

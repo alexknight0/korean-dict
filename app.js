@@ -1675,6 +1675,13 @@ function syncQuick() {
 input.addEventListener("focus", syncQuick);
 input.addEventListener("blur", () => setTimeout(rememberPending, 0)); // closing the keyboard settles on it
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && rememberPending());
+// Switching apps closes the keyboard but leaves the box focused (Android), and no viewport resize reaches the page
+// while it is hidden, so the bar would stay at the top. Leaving the app ends the typing: blur, and the bar goes down.
+document.addEventListener("visibilitychange", () => {
+  if (document.activeElement !== input) return;
+  if (document.visibilityState === "hidden") input.blur();
+  else if (vv && vv.height >= fullHeight - KEYBOARD_MIN / 2) input.blur(); // back with no keyboard showing
+});
 window.addEventListener("pagehide", rememberPending);
 input.addEventListener("input", syncQuick);
 input.addEventListener("blur", () => setTimeout(syncQuick, 0));
