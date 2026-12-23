@@ -344,6 +344,30 @@ document.addEventListener("click", (e) => {
 
 let exactHeadword = false; // the last search found a dictionary entry spelled exactly like the text
 
+// A search that is exactly a dictionary headword counts as a lookup (goes into Recent) even if you never open
+// its page: when you press Search, close the keyboard, leave the app, or just stay on it for a while.
+const DWELL_MS = 3000; // "a while"
+let pendingRecent = null; // {key, display, gloss, hash}: the exact headword the list shows, not yet remembered
+let dwellTimer = null;
+
+function rememberPending() {
+  clearTimeout(dwellTimer);
+  dwellTimer = null;
+  const p = pendingRecent;
+  if (!p) return;
+  pendingRecent = null;
+  if (location.hash !== p.hash) return; // the list it belonged to is gone
+  remember(p.key, p.display, p.gloss);
+}
+
+/** The list now shows `row` as the exact match for the text: remember it once you settle on it. */
+function offerRecent(row) {
+  clearTimeout(dwellTimer);
+  pendingRecent = row ? { key: row[0], display: row[1], gloss: row[2], hash: location.hash } : null;
+  if (!pendingRecent) return;
+  dwellTimer = setTimeout(rememberPending, DWELL_MS);
+}
+
 /** Can this text still be added as your own word / phrase? Not when it is already a dictionary entry or one of your words. */
 function addable(key) {
   return !exactHeadword && !Vocab.status(key);
@@ -603,6 +627,7 @@ async function enrichEnglishRow(li, r) {
 async function search(q) {
   const token = ++searchToken;
   exactHeadword = false;
+  offerRecent(null);
   entryEl.hidden = true;
   resultsEl.hidden = false;
   const query = q.trim();
@@ -629,6 +654,7 @@ async function search(q) {
     const rows = allRows.filter(shownRow);
     const exact = rows.filter((r) => r[0] === key);
     exactHeadword = exact.length > 0;
+    offerRecent(exact[0] || null);
     const rest = rows.filter((r) => r[0] !== key).slice(0, RESULT_LIMIT);
     const shown = new Set(rows.map((r) => r[0]));
     const baseRows = bases.filter((b) => !shown.has(b.row[0]) && shownRow(b.row));
@@ -1372,6 +1398,7 @@ input.addEventListener("compositionend", () => {
 });
 
 function submitSearch() {
+  setTimeout(rememberPending, 0); // pressing Search settles on it (after goSearch has shown the list for this text)
   const q = input.value;
   lastSubmit = { q, t: Date.now() };
   goSearch();
@@ -1494,6 +1521,9 @@ function syncQuick() {
   quickAsk.classList.toggle("prompt-like", looksLikePrompt(input.value));
 }
 input.addEventListener("focus", syncQuick);
+input.addEventListener("blur", () => setTimeout(rememberPending, 0)); // closing the keyboard settles on it
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && rememberPending());
+window.addEventListener("pagehide", rememberPending);
 input.addEventListener("input", syncQuick);
 input.addEventListener("blur", () => setTimeout(syncQuick, 0));
 quickBar.addEventListener("pointerdown", (e) => e.preventDefault());

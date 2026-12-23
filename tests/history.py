@@ -103,6 +103,40 @@ def main():
         page.goto(base + "#q=틀기다")
         page.wait_for_function("[...document.querySelectorAll('#results .hw')].some(n => n.textContent === '들키다')", timeout=30000)
 
+        # 3d. A search that is exactly a headword goes into Recent without opening it: on Enter, on closing the
+        #     keyboard, when the app is hidden, or after a while; a partial search (no exact match) does not.
+        page.evaluate("localStorage.removeItem('recent')")
+        rec = lambda: [r[0] for r in json.loads(page.evaluate("localStorage.getItem('recent') || '[]'"))]
+        page.goto(base + "#")
+        page.click("#q")
+        page.keyboard.type("사과")
+        page.wait_for_function("document.querySelector('#results').dataset.query === '사과'")
+        page.wait_for_timeout(300)
+        assert rec() == [], rec()  # still typing
+        page.keyboard.press("Enter")
+        page.wait_for_function("JSON.parse(localStorage.getItem('recent') || '[]').some(r => r[0] === '사과')")
+        page.wait_for_timeout(1200)  # past the keyboard-recommit guard after Enter
+        page.click("#q")
+        page.fill("#q", "학교")
+        page.wait_for_function("document.querySelector('#results').dataset.query === '학교'")
+        page.evaluate("document.querySelector('#q').blur()")  # keyboard closed
+        page.wait_for_function("JSON.parse(localStorage.getItem('recent') || '[]')[0]?.[0] === '학교'")
+        page.click("#q")
+        page.fill("#q", "바다")
+        page.wait_for_function("document.querySelector('#results').dataset.query === '바다'")
+        page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_function("JSON.parse(localStorage.getItem('recent') || '[]')[0]?.[0] === '바다'")
+        page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'visible', configurable: true})")
+        page.fill("#q", "나무")
+        page.wait_for_function("document.querySelector('#results').dataset.query === '나무'")
+        page.wait_for_function("JSON.parse(localStorage.getItem('recent') || '[]')[0]?.[0] === '나무'", timeout=6000)  # stayed a while
+        page.fill("#q", "먹었")  # no exact headword: not remembered
+        page.wait_for_function("document.querySelector('#results').dataset.query === '먹었'")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(500)
+        assert "먹었" not in rec(), rec()
+        print("3d Recent: exact headword searches are remembered without opening them")
+
         # 4. Clear button above the keyboard while typing.
         page.evaluate("localStorage.removeItem('recent')")
         page.goto(base + "#")
