@@ -270,77 +270,80 @@ function showList(...nodes) {
 // when the bar moves up) shows your word statistics on the home page and "Search: <text>" over search results.
 const topInfo = $("#top-info");
 let topKind = ""; // "home" | "search" | ""
-let statsToken = 0;
-let statsLevel = null; // "초" | "중" | "고": the statistics are narrowed to that learner level (null: overall)
+let tipToken = 0;
+let tipShift = 0; // ↻ taps: how far past today's suggestion
 const fmt = (n) => n.toLocaleString("en");
 
 function setTopInfo(kind, ...nodes) {
-  if (kind !== "home") statsLevel = null; // leaving the home page forgets the narrowing
   topKind = kind;
   topInfo.className = kind ? "top-" + kind : "";
   setChildren(topInfo, ...nodes);
 }
 
-/** Home page: how many words are known / learning and progress through the learner levels.
-    Needs the sign-in. */
+/** Home page tip: a hanja in one of the words you are learning that is also in words you already know, so the new
+    word hooks onto ones you have ("工 공 · work: in 공장, which you're learning; you know 공부, 공사, 인공"). A different
+    one each day (↻ for the next). Tapping it opens the hanja's page, with your own words with it first. Needs the sign-in. */
 async function showStats() {
   if (topKind !== "home") setTopInfo("home");
   if (!Vocab.active) return;
-  const token = ++statsToken;
+  const token = ++tipToken;
   const st = await Dict.stats().catch(() => null);
-  if (!st || token !== statsToken || topKind !== "home") return;
-  const all = Vocab.all();
-  const LEVELS = [["초", "Beginner"], ["중", "Intermediate"], ["고", "Advanced"]];
-  // Overall, or only the words of the chosen level.
-  const only = statsLevel ? new Set(st.lv[statsLevel] || []) : null;
-  let known = 0;
-  let learning = 0;
-  for (const [key, status] of all) {
-    if (only && !only.has(key)) continue;
-    if (status === "known") known++;
-    else if (status === "learning") learning++;
-  }
-  const levels = LEVELS.map(([code, name]) => {
-    const keys = st.lv[code] || [];
-    const got = keys.reduce((n, key) => n + (all.get(key) === "known" ? 1 : 0), 0);
-    return { name, code, got, total: keys.length, pct: keys.length ? Math.round((100 * got) / keys.length) : 0 };
-  });
-  const chosen = LEVELS.find(([code]) => code === statsLevel);
+  if (!st || token !== tipToken || topKind !== "home") return;
+  const tip = pickHanjaTip(st, Vocab.all(), tipShift);
+  if (!tip) return setTopInfo("home");
+  const info = (await Dict.hanja([tip.ch]).catch(() => ({})))[tip.ch] || ["", ""];
+  if (token !== tipToken || topKind !== "home") return;
+  const meaning = (info[1] || "").split(/[;,]/)[0].trim();
+  const reading = tip.reading || (info[0] || "").split(" ").slice(0, 2).join("/");
+  const knownShown = tip.known.slice(0, 3);
+  const more = tip.known.length - knownShown.length;
   setTopInfo(
     "home",
-    el("div", { class: "top-title" }, el("span", null, "Statistics" + (chosen ? " · " + chosen[1] : ""))),
-    el("div", { class: "stats-line" }, el("b", null, fmt(known)), " known · ", el("b", null, fmt(learning)), " learning"),
     el(
-      "div",
-      { class: "stats-levels" },
-      levels.map((l) =>
-        el(
-          "div",
-          {
-            class: "stats-level" + (l.code === statsLevel ? " on" : ""),
-            "data-level": l.code,
-            title: `${l.name}: ${fmt(l.got)} of ${fmt(l.total)} words known`,
-            onclick: () => {
-              statsLevel = statsLevel === l.code ? null : l.code; // tap again: back to overall
-              showStats();
-            },
-          },
-          el("span", { class: "stats-bar" }, el("i", { class: "level-" + l.code, style: `width:${l.pct}%` })),
-          el("small", null, `${l.name} ${l.pct}%`)
-        )
+      "a",
+      { class: "tip", href: hanjaHref(tip.ch) + "&mine=1", "aria-label": `${tip.ch}: words you know with it` },
+      el("span", { class: "tip-hz", lang: "zh-Hant" }, tip.ch),
+      el(
+        "span",
+        { class: "tip-text" },
+        el("span", { class: "tip-line" }, el("b", null, reading), meaning ? " · " + meaning : "", " · in ", el("b", { class: "tip-learn" }, tip.learning[0]), " (learning)"),
+        el("span", { class: "tip-line tip-known" }, "You know ", knownShown.map((k, i) => [i ? ", " : "", el("b", null, k)]), more > 0 ? ` +${more}` : "")
       )
-    )
+    ),
+    el("button", { type: "button", class: "tip-next", "aria-label": "Another hanja", title: "Another hanja", onclick: () => { tipShift++; showStats(); } }, "↻")
   );
-  topInfo.dataset.level = statsLevel || ""; // colours the numbers in the level's colour
-  topInfo.classList.toggle("narrowed", !!statsLevel);
 }
 
-// A tap anywhere else goes back to the overall statistics.
-document.addEventListener("click", (e) => {
-  if (topKind !== "home" || !statsLevel || e.target.closest(".stats-level")) return;
-  statsLevel = null;
-  showStats();
-});
+/** Candidates: hanja in at least one learning word and one known word, ranked by how many known words they are in
+    (learner-level words first), the top 15 rotating by day. */
+function pickHanjaTip(st, statuses, shift) {
+  const level = new Map();
+  for (const [code, rank] of [["초", 0], ["중", 1], ["고", 2]]) for (const k of st.lv[code] || []) level.set(k, rank);
+  const byChar = new Map(); // ch -> {learning: [keys], known: [keys], reading}
+  for (const [key, status] of statuses) {
+    if (status !== "known" && status !== "learning") continue;
+    const pairs = st.hj[key];
+    if (!pairs) continue;
+    for (let i = 0; i < pairs.length; i += 2) {
+      const ch = pairs[i];
+      const c = byChar.get(ch) || { ch, learning: [], known: [], reading: "" };
+      c[status].push(key);
+      if (status === "learning" && !c.reading && pairs[i + 1] !== "·") c.reading = pairs[i + 1];
+      byChar.set(ch, c);
+    }
+  }
+  const order = (a, b) => (level.get(a) ?? 3) - (level.get(b) ?? 3) || a.localeCompare(b, "ko");
+  const cands = [...byChar.values()].filter((c) => c.learning.length && c.known.length);
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.known.length - a.known.length || a.ch.localeCompare(b.ch));
+  const top = cands.slice(0, 15);
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+  const tip = top[(day + shift) % top.length];
+  tip.known.sort(order);
+  tip.learning.sort(order);
+  return tip;
+}
+
 
 let exactHeadword = false; // the last search found a dictionary entry spelled exactly like the text
 
@@ -1299,14 +1302,39 @@ async function showHanja(ch, typed = false) {
         total ? `${total.toLocaleString()} ${total === 1 ? "word" : "words"} using ${ch}` : `No words using ${ch}`,
         total > rows.length ? el("span", { class: "ko-name" }, `top ${rows.length} shown`) : null
       ),
+      el("div", { class: "hanja-mine" }), // your words with it (filled in below when signed in)
       rows.length
         ? el("ul", { class: "results hanja-words" }, rows.map(([key, disp, spelling, gloss, level]) => resultItem(key, disp, gloss, level, spelling)))
         : null
     );
     window.scrollTo(0, 0);
+    hanjaMine(ch);
   } catch (err) {
     setStatus("Failed to load: " + err.message);
   }
+}
+
+/** On a hanja's page, signed in: the words you are learning and know that are written with it, as chips (learning
+    first), so you see the family of words it ties together. All of them, not only the top 300 of the list below. */
+async function hanjaMine(ch) {
+  const box = entryEl.querySelector(".hanja-mine");
+  if (!box || !Vocab.active) return;
+  const st = await Dict.stats().catch(() => null);
+  if (!st || !box.isConnected) return;
+  const learning = [];
+  const known = [];
+  for (const [key, status] of Vocab.all()) {
+    const pairs = st.hj[key];
+    if (!pairs || (status !== "known" && status !== "learning")) continue;
+    for (let i = 0; i < pairs.length; i += 2) if (pairs[i] === ch) (status === "known" ? known : learning).push(key);
+  }
+  if (!learning.length && !known.length) return;
+  const chip = (key, cls) => el("a", { class: "mine-chip " + cls, href: wordHref(key) }, key);
+  setChildren(
+    box,
+    el("h2", null, `Your words with ${ch}`, el("span", { class: "ko-name" }, `${known.length} known · ${learning.length} learning`)),
+    el("div", { class: "mine-chips" }, learning.sort().map((k) => chip(k, "learning")), known.sort().map((k) => chip(k, "known")))
+  );
 }
 
 /** Typed hanja: one character opens its hanja page; several list the words spelled with them. */

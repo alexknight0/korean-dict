@@ -660,52 +660,42 @@ def main():
         ctx.close()
         print("17/17 burst of 5 marks: immediate markers, one /effective request")
 
-        # 18. Home page statistics: known / learning / hanja, and progress through the learner levels.
+        # 18. Home page hanja tip: a hanja in a learning word that is also in a known word; tapping opens its page with
+        #     your words with it as chips. Signed out: nothing.
         api = FakeApi()
+        api.db["공장"] = {"lemma": "공장", "status": "learning", "inferred": 0, "source": "smarter-subs", "updated_at": 5000}  # 工場; 공부 (工夫) is known
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#")
-        page.wait_for_function("document.querySelector('.top-home .stats-line b')?.textContent !== '0'", timeout=30000)
-        line = page.inner_text(".top-home .stats-line")
-        m = re.match(r"^([\d,]+) known · ([\d,]+) learning$", line)
-        assert m and int(m.group(1).replace(",", "")) >= 3 and m.group(2) == "1", line  # 먹다, 공부, 컴퓨터...; 가다
-        assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).textAlign") == "center"
-        assert page.locator(".top-home .stats-level").count() == 3 and "Beginner" in page.inner_text(".top-home .stats-levels")
-        # A "Statistics" heading, centred; tapping a level narrows the numbers to it (and colours them), tapping it again,
-        # or anywhere else, goes back to overall.
-        assert page.locator(".top-title").text_content() == "Statistics"
-        t = page.locator(".top-title span").bounding_box()
-        assert abs(t["x"] + t["width"] / 2 - 195) < 3, t  # centred
-        overall = page.inner_text(".top-home .stats-line")
-        page.click('.stats-level[data-level="초"]')
-        assert page.locator(".top-title").text_content() == "Statistics · Beginner"
-        assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(129, 199, 132)"  # --l1
-        beginner = page.inner_text(".top-home .stats-line")
-        assert beginner != overall or True
-        page.screenshot(path="/tmp/korean-dict-stats-beginner.png", clip={"x": 0, "y": 0, "width": 390, "height": 120})
-        page.click('.stats-level[data-level="초"]')
-        assert page.locator(".top-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
-        page.click('.stats-level[data-level="고"]')
-        assert page.evaluate("getComputedStyle(document.querySelector('.stats-line')).color") == "rgb(239, 154, 154)"  # --l3
-        page.mouse.click(200, 400)  # anywhere else
-        assert page.locator(".top-title").text_content() == "Statistics" and page.inner_text(".top-home .stats-line") == overall
-        # With the bottom bar the statistics must fit in the room the bar leaves (nothing clipped).
+        page.wait_for_selector(".top-home .tip", timeout=30000)
+        assert page.inner_text(".tip-hz") == "工", page.inner_text(".top-home")
+        line = page.inner_text(".top-home .tip-text")
+        assert "공장" in line and "공부" in line and "공" in line, line
+        page.screenshot(path="/tmp/korean-dict-hanja-tip.png", clip={"x": 0, "y": 0, "width": 390, "height": 200})
         page.evaluate("localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
         page.reload()
-        page.wait_for_selector(".top-home .stats-level")
-        page.wait_for_timeout(400)
-        fit = page.evaluate("(() => { const i = document.querySelector('#top-info'); return [i.scrollHeight, i.clientHeight, document.querySelector('#top-row').getBoundingClientRect().height]; })()")
-        assert fit[0] <= fit[1] + 1 and fit[0] <= fit[2], fit
-        page.screenshot(path="/tmp/korean-dict-stats-bottom.png", clip={"x": 0, "y": 0, "width": 390, "height": 110})
-        # signed out: no statistics
+        page.wait_for_selector(".top-home .tip")
+        page.wait_for_timeout(300)
+        fit = page.evaluate("(() => { const r = document.querySelector('#top-row').getBoundingClientRect(); const t = document.querySelector('.top-home').getBoundingClientRect(); return [r.top, r.bottom, t.top, t.bottom]; })()")
+        assert fit[2] >= fit[0] - 1 and fit[3] <= fit[1] + 1, fit  # fits in the room the bar leaves
+        page.screenshot(path="/tmp/korean-dict-hanja-tip-bottom.png", clip={"x": 0, "y": 0, "width": 390, "height": 140})
+        page.click(".top-home .tip")
+        page.wait_for_selector(".hanja-mine .mine-chip")
+        assert page.inner_text(".hanja-title h1") == "工"
+        chips = page.locator(".hanja-mine .mine-chip").all_inner_texts()
+        assert chips[:1] == ["공장"] and "공부" in chips, chips  # learning first, then known
+        page.go_back()
+        page.wait_for_selector(".top-home .tip")
+        page.click(".tip-next")  # ↻: only one candidate here, so the same one again
+        page.wait_for_selector(".top-home .tip")
         ctx.close()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
         page = ctx.new_page()
         page.goto(base + "#")
         page.wait_for_selector("#results")
         page.wait_for_timeout(500)
-        assert page.locator(".top-home .stats-line").count() == 0
+        assert page.locator(".top-home .tip").count() == 0
         ctx.close()
-        print("18/18 home statistics (signed in), none when signed out")
+        print("18/19 home hanja tip (signed in), page with your words, none when signed out")
 
         # 19. "Add as a word / phrase": a phrase the API doesn't have is PUT as learning and gets a status toggle;
         #     one it already has is left alone. Signed out: no such option.

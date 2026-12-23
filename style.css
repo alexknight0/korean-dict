@@ -183,8 +183,90 @@ body.bottom-bar.entry-page #top-row {
   min-width: 0;
   overflow: hidden;
 }
-/* home: your word statistics */
-/* The title of what fills the room at the top ("Statistics", "Search"): centred between two hairlines */
+/* home: a hanja tip (a hanja in a word you are learning that is also in words you know) */
+.top-home {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.top-home .tip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.tip-hz {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accent-bg);
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 1.9rem;
+  line-height: 1;
+}
+.tip-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tip-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+.tip-learn {
+  color: var(--l2);
+}
+.tip-known {
+  color: var(--muted);
+}
+.tip-known b {
+  color: var(--l1);
+  font-weight: 600;
+}
+.tip-next {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+/* a hanja page: your words with it */
+.mine-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+.mine-chip {
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+.mine-chip.learning {
+  color: var(--l2);
+}
+.mine-chip.known {
+  color: var(--l1);
+}
+/* search results: what you searched, when the bar is at the bottom (the bar shows it when it is on top) */
+/* The title of what fills the room at the top ("Search"): centred between two hairlines */
 .top-title {
   display: flex;
   align-items: center;
@@ -205,74 +287,6 @@ body.bottom-bar.entry-page #top-row {
 .top-title span {
   flex: none;
 }
-.top-home .stats-line {
-  text-align: center;
-  line-height: 1.25;
-  font-size: 0.95rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.top-home .stats-line b {
-  font-size: 1.05rem;
-}
-.top-home .stats-levels {
-  display: flex;
-  gap: 10px;
-  margin-top: 4px;
-}
-.top-home .stats-level {
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-  transition: opacity 0.15s;
-}
-.top-home.narrowed .stats-level:not(.on) {
-  opacity: 0.45;
-}
-/* narrowed to a level: the title and numbers take its colour */
-.top-home[data-level="초"] .top-title,
-.top-home[data-level="초"] .stats-line {
-  color: var(--l1);
-}
-.top-home[data-level="중"] .top-title,
-.top-home[data-level="중"] .stats-line {
-  color: var(--l2);
-}
-.top-home[data-level="고"] .top-title,
-.top-home[data-level="고"] .stats-line {
-  color: var(--l3);
-}
-.top-home .stats-bar {
-  display: block;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--tag-bg);
-  overflow: hidden;
-}
-.top-home .stats-bar i {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--muted);
-}
-.top-home .stats-bar i.level-초 {
-  background: var(--l1);
-}
-.top-home .stats-bar i.level-중 {
-  background: var(--l2);
-}
-.top-home .stats-bar i.level-고 {
-  background: var(--l3);
-}
-.top-home .stats-level small {
-  display: block;
-  margin-top: 1px;
-  color: var(--muted);
-  font-size: 0.72rem;
-  white-space: nowrap;
-}
-/* search results: what you searched, when the bar is at the bottom (the bar shows it when it is on top) */
 .top-search .top-line {
   text-align: center;
   line-height: 1.25;
