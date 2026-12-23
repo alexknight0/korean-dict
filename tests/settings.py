@@ -222,6 +222,21 @@ def main():
         page.wait_for_timeout(300)
         box = page.locator("header").bounding_box()
         assert abs(box["y"] + box["height"] - 844) < 2 and page.evaluate("document.activeElement.id") != "q", box
+        # ... also with the keyboard up when leaving, and when the bar was left up without the focus
+        page.focus("#q")
+        page.set_viewport_size({"width": 390, "height": 500})
+        page.wait_for_timeout(150)
+        page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'hidden', configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("Object.defineProperty(document, 'visibilityState', {value: 'visible', configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(1000)
+        box = page.locator("header").bounding_box()
+        assert abs(box["y"] + box["height"] - 844) < 2, box
+        page.evaluate("document.body.classList.add('searching')")  # stuck up there, box not focused
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(400)
+        box = page.locator("header").bounding_box()
+        assert abs(box["y"] + box["height"] - 844) < 2, box
         page.evaluate("scrollTo(0, 0)")
         page.focus("#q")
         page.wait_for_timeout(100)

@@ -1759,10 +1759,29 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 // Switching apps closes the keyboard but leaves the box focused (Android), and no viewport resize reaches the page
 // while it is hidden, so the bar would stay at the top. Leaving the app ends the typing: blur, and the bar goes down.
 document.addEventListener("visibilitychange", () => {
-  if (document.activeElement !== input) return;
-  if (document.visibilityState === "hidden") input.blur();
-  else if (vv && vv.height >= fullHeight - KEYBOARD_MIN / 2) input.blur(); // back with no keyboard showing
+  if (document.visibilityState === "hidden") {
+    if (document.activeElement === input) input.blur();
+  } else settleSoon();
 });
+window.addEventListener("pageshow", settleSoon);
+window.addEventListener("focus", settleSoon);
+
+/** Back in the app (or the window got the focus again): whatever happened meanwhile, put the bar where it belongs.
+    No keyboard: the box loses the focus; the box not focused but the bar still up: it goes down now. Checked a few
+    times, because the viewport size Android reports right after the switch can be stale. */
+let focusSeq = 0; // counts the box getting the focus: a check never blurs a focus that came after it was scheduled
+input.addEventListener("focus", () => focusSeq++);
+function settleBar(seq) {
+  if (!vv) return;
+  trackFull();
+  const noKeyboard = vv.height >= fullHeight - KEYBOARD_MIN / 2;
+  if (document.activeElement === input && noKeyboard && seq === focusSeq) input.blur();
+  if (document.activeElement !== input && document.body.classList.contains("searching") && noKeyboard) moveBar();
+}
+function settleSoon() {
+  const seq = focusSeq;
+  for (const ms of [0, 250, 700, 1500]) setTimeout(() => settleBar(seq), ms);
+}
 window.addEventListener("pagehide", rememberPending);
 input.addEventListener("input", syncQuick);
 input.addEventListener("blur", () => setTimeout(syncQuick, 0));
