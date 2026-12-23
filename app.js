@@ -298,8 +298,32 @@ function paintVariant(box) {
       el("button", { type: "button", "data-set": st, "aria-pressed": String(v.status === st), onclick: () => run(() => Vocab.setVariantStatus(lemma, sense, st), "Couldn't save") }, VOCAB_LABEL[st])
     )
   );
-  const remove = el("button", { type: "button", class: "link variant-remove", onclick: () => run(() => Vocab.removeVariant(lemma, sense), "Couldn't remove") }, "Remove");
+  const remove = el("button", { type: "button", class: "link variant-remove" }, "Remove");
+  remove.addEventListener("click", () => {
+    remove.hidden = true;
+    askConfirm(box, "Delete this separate meaning? Malmun's cards for it are deleted too.", () => Vocab.removeVariant(lemma, sense), () => { remove.hidden = false; }, "Couldn't remove");
+  });
   setChildren(box, el("span", { class: "variant-added" }, box.dataset.custom ? "“" + box.dataset.gloss + "”" : "Added as a separate word"), toggle, remove, msg);
+}
+
+/** An inline "are you sure" row appended to `host`: Delete runs `onYes` (a failure shows `failed` and keeps the row), Cancel removes it and calls `onCancel`. */
+function askConfirm(host, text, onYes, onCancel, failed) {
+  const msg = el("span", { class: "vocab-msg", role: "status" });
+  const yes = el("button", { type: "button", class: "btn-small confirm-yes" }, "Delete");
+  const no = el("button", { type: "button", class: "link confirm-no" }, "Cancel");
+  const row = el("div", { class: "confirm-row", role: "alertdialog" }, el("span", { class: "confirm-text" }, text), yes, no, msg);
+  no.addEventListener("click", () => { row.remove(); onCancel(); });
+  yes.addEventListener("click", async () => {
+    yes.disabled = no.disabled = true;
+    msg.textContent = "";
+    try {
+      await onYes();
+    } catch {
+      yes.disabled = no.disabled = false;
+      msg.textContent = failed;
+    }
+  });
+  host.append(row);
 }
 
 // A tap anywhere else closes an open ⋮ menu.
@@ -596,18 +620,21 @@ function addWordRow(q) {
     };
     paintNote(note);
     const remove = el("button", { type: "button", class: "link remove-word" }, "Remove");
-    remove.addEventListener("click", async () => {
-      remove.disabled = true;
-      try {
-        await Vocab.removeWord(display);
-        li.classList.remove("wide");
-        btn.disabled = false;
-        setChildren(btn, el("span", { class: "ai-title" }, "＋ Add word / phrase"));
-        setChildren(li, btn);
-      } catch {
-        remove.disabled = false;
-        remove.textContent = "Couldn't remove. Try again";
-      }
+    remove.addEventListener("click", () => {
+      remove.hidden = true;
+      askConfirm(
+        li.querySelector(".added"),
+        `Delete “${display}”? It is removed from your vocabulary for good. Malmun's cards, sentences and review history for it are deleted too.`,
+        async () => {
+          await Vocab.removeWord(display);
+          li.classList.remove("wide");
+          btn.disabled = false;
+          setChildren(btn, el("span", { class: "ai-title" }, "＋ Add word / phrase"));
+          setChildren(li, btn);
+        },
+        () => { remove.hidden = false; },
+        "Couldn't remove. Try again"
+      );
     });
     setChildren(
       li,

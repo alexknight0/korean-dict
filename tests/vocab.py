@@ -8,7 +8,7 @@ Serves the repo on http://127.0.0.1:8769/.
 
 import functools
 import http.server
-import json
+import json, os as os_top
 import re
 import threading
 
@@ -84,6 +84,8 @@ class FakeApi:
         self.vgets = []  # GET /variants... paths (kept apart from self.gets)
         self.vputs = []  # (lemma, sense, body)
         self.vdeletes = []  # (lemma, sense)
+        self.deletes = []  # (lemma, body) of DELETE /words/<lemma>
+        self.fail_delete = False  # DELETE /words/<lemma> answers 500
         self.no_variants = False  # an old API: every /variants call answers 404
         self.fail_variants = False  # PUT/DELETE /variants answer 500 (GET still works)
 
@@ -223,6 +225,19 @@ class FakeApi:
             since = int(path.split("since=")[1].split("&")[0])
             words = [w for w in self.db.values() if w["updated_at"] >= since]
             return route.fulfill(headers=CORS, body=json.dumps({"words": words, "more": False, "now": self.clock}), content_type="application/json")
+        if req.method == "DELETE" and path.startswith("/words/"):  # the vocab API's DELETE /words/<lemma> (migration 0008): row gone, variants gone
+            from urllib.parse import unquote
+            lemma = unquote(path.split("?")[0].split("/words/")[1])
+            self.deletes.append((lemma, json.loads(req.post_data) if req.post_data else None))
+            if self.fail_delete:
+                return route.fulfill(status=500, headers=CORS, body='{"error":"x"}', content_type="application/json")
+            self.clock += 1000
+            existed = self.db.pop(lemma, None) is not None
+            for k in [k for k in self.variants if k[0] == lemma]:
+                del self.variants[k]
+            if self.inc:
+                self.bump()
+            return route.fulfill(headers=CORS, body=json.dumps({"deleted": existed, "variants_deleted": 0, "applied": True, "now": self.clock}), content_type="application/json")
         if req.method == "PUT":
             from urllib.parse import unquote
             lemma = unquote(path.split("?")[0].split("/words/")[1])
@@ -808,13 +823,34 @@ def main():
         page.wait_for_selector("#results .opt-spell")
         assert page.locator(".opt-add").count() == 0
         ctx.close()
-        # Remove: marked ignored with the note cleared, the Add button comes back, and adding again works.
+        # Remove: asks first (Cancel sends nothing), Delete sends DELETE /words/<lemma> (not an ignored PUT), the Add button comes back,
+        # a failing DELETE rolls back with a message, and adding again works.
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#q=자체 휴강")
         page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .remove-word')
+        puts_before = len(api.puts)
         page.click(".add-word .remove-word")
+        page.wait_for_selector(".add-word .confirm-row")
+        ctext = page.inner_text(".add-word .confirm-row")
+        assert "자체 휴강" in ctext and "Malmun" in ctext and "cards, sentences and review history" in ctext, ctext
+        assert page.locator(".add-word .remove-word:visible").count() == 0
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            page.screenshot(path=os_top.path.expanduser(f"~/.agents/tasks/malmun-delete-words/shots/dict-delete-confirm-{scheme}.png"))
+        page.emulate_media(color_scheme="light")
+        page.click(".add-word .confirm-no")
+        assert page.locator(".add-word .confirm-row").count() == 0 and page.locator(".add-word .remove-word:visible").count() == 1
+        assert not api.deletes and len(api.puts) == puts_before and "자체 휴강" in api.db, (api.deletes, len(api.puts), puts_before)
+        api.fail_delete = True
+        page.click(".add-word .remove-word")
+        page.click(".add-word .confirm-yes")
+        page.wait_for_function("document.querySelector('.add-word .confirm-row .vocab-msg')?.textContent === \"Couldn't remove. Try again\"")
+        assert page.locator(".add-word .vocab-box").count() == 1 and "자체 휴강" in api.db, "a failing DELETE leaves the word shown as added"
+        api.fail_delete = False
+        page.click(".add-word .confirm-yes")
         page.wait_for_selector(".add-word .opt-add:not([disabled])")
-        assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "ignored" and api.puts[-1][1]["note"] == "", api.puts[-1]
+        assert api.deletes[-1][0] == "자체 휴강" and api.deletes[-1][1]["source"] == "korean-dict" and isinstance(api.deletes[-1][1]["at"], int), api.deletes
+        assert len(api.puts) == puts_before and "자체 휴강" not in api.db, "removing no longer writes an ignored row"
         page.goto(base + "#q=자체")
         page.goto(base + "#q=자체 휴강")  # still not shown as added
         page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .opt-add')
@@ -883,6 +919,12 @@ def main():
         assert page2.get_attribute(f'#entry .variant-box[data-sense="{sense}"] [data-set=known]', "aria-pressed") == "true"
         assert page2.evaluate("JSON.parse(localStorage.getItem('korean-dict-variants')).rows.length") == 1
         page2.click(f'#entry .variant-box[data-sense="{sense}"] .variant-remove')
+        page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .confirm-row')
+        assert "separate meaning" in page2.inner_text(f'#entry .variant-box[data-sense="{sense}"] .confirm-row') and not api.vdeletes
+        page2.click(f'#entry .variant-box[data-sense="{sense}"] .confirm-no')
+        assert not api.vdeletes and page2.locator(f'#entry .variant-box[data-sense="{sense}"] .variant-remove:visible').count() == 1
+        page2.click(f'#entry .variant-box[data-sense="{sense}"] .variant-remove')
+        page2.click(f'#entry .variant-box[data-sense="{sense}"] .confirm-yes')
         page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add', state="attached")
         assert api.vdeletes == [("사과", sense)] and not api.variants, api.vdeletes
         ctx2.close()
@@ -923,6 +965,7 @@ def main():
         page.wait_for_selector("#entry .variant-custom-list .variant-added")
         assert "to apologise" in page.inner_text("#entry .variant-custom-list")
         page.click("#entry .variant-custom-list .variant-remove")
+        page.click("#entry .variant-custom-list .confirm-yes")
         page.wait_for_function("document.querySelectorAll('#entry .variant-custom-list .variant-box').length === 0")
         assert api.vdeletes[-1] == ("사과", want) and not api.variants
         # the id is the 32-bit FNV-1a of the NFC bytes in base 36 (checked against a reference computed here)

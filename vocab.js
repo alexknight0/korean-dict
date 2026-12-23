@@ -541,10 +541,42 @@ const Vocab = (() => {
       })();
       return learningAt;
     },
-    /** Removes a word you added (one the dictionary doesn't have). The API keeps every word on purpose (other apps
-        sync from its changes), so it is marked ignored and its note cleared; this site then treats it as not added. */
+    /** Deletes a word or phrase you added for good: DELETE /words/<lemma> (the vocab API removes the row, its note and its separate
+        meanings, and tells the other apps: the extension clears its mark, Malmun deletes the word's cards, sentences and review
+        history). Updates the list at once; rolls back and rejects if the API refuses. The caller asks for confirmation first. */
     async removeWord(display) {
-      await this.set(display, "ignored", "");
+      const lemma = lemmaOf(display);
+      const before = words.get(lemma);
+      const beforeOwn = own.get(lemma);
+      const beforeMarked = marked.has(keyOf(lemma));
+      words.delete(lemma);
+      own.delete(lemma);
+      marked.delete(keyOf(lemma));
+      reasons.delete(lemma);
+      looked.delete(lemma);
+      learningAt = null;
+      rebuild();
+      changed();
+      try {
+        const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source: SOURCE, at: Date.now() }),
+        });
+        if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
+        for (const k of [...variantRows.keys()]) if (k.startsWith(vkey(lemma, ""))) variantRows.delete(k); // its separate meanings went with it
+        rebuild();
+        save();
+        changed();
+        refreshSoon();
+      } catch (err) {
+        if (before) words.set(lemma, before);
+        if (beforeOwn) own.set(lemma, beforeOwn);
+        if (beforeMarked) marked.add(keyOf(lemma));
+        rebuild();
+        changed();
+        throw err;
+      }
     },
     /** Changes (or, with "", clears) the note on a word you added: what it means, for Malmun's cards. Keeps its status. */
     async setNote(display, note) {

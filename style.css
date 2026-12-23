@@ -1845,3 +1845,9 @@ ol.senses > li:has(> .variant-box[data-state="none"]),
 .variant-custom .note-form {
   margin-top: 4px;
 }
+
+/* Inline delete confirm (a word you added, a separate meaning you added). */
+.confirm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; margin-top: 0.4rem; padding: 0.5rem 0.65rem; border: 1px solid var(--danger, #c05a52); border-radius: 0.6rem; background: rgba(192, 90, 82, 0.1); }
+.confirm-text { flex: 1 1 100%; font-size: 0.9rem; }
+.confirm-yes { background: var(--danger, #c05a52); border-color: var(--danger, #c05a52); color: #fff; }
+.confirm-yes:disabled, .confirm-no:disabled { opacity: 0.5; }

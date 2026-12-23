@@ -26,6 +26,10 @@ node tests/deinflect.test.js
 ~/projects/ai-tool-venv/bin/python3 tests/e2e.py      # Playwright, serves the repo locally
 ```
 
+## Removing a word you added
+
+When signed in, a word or phrase you added ("＋ Add word / phrase") has a Remove button. It asks first, then deletes the word from your vocabulary API (and so from Smarter Subtitles and Malmun, including Malmun's cards, sentences and review history for it). A separate meaning you added has the same confirm. It needs the vocab API's `DELETE /words/<lemma>`.
+
 ## Licence
 
 Dictionary data © 국립국어원, [CC BY-SA 2.0 KR](https://creativecommons.org/licenses/by-sa/2.0/kr/). Example sentences quoted from publications (those with a source) and multimedia are excluded because NIKL does not release them under that licence.
