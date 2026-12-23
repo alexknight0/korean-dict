@@ -393,37 +393,59 @@ function setTopInfo(kind, ...nodes) {
 /** Home page tip: a hanja in one of the words you are learning that is also in words you already know, so the new
     word hooks onto ones you have ("工 공 · work: in 공장, which you're learning; you know 공부, 공사, 인공"). A different
     one each day (↻ for the next). Tapping it opens the hanja's page, with your own words with it first. Needs the sign-in. */
+const TIP_CACHE = "korean-dict-tip"; // the last tip shown, drawn at once next time while the fresh one is worked out
+
+function drawTip(t) {
+  setTopInfo(
+    "home",
+    el(
+      "a",
+      { class: "tip", href: hanjaHref(t.ch) + "&mine=1", "aria-label": `${t.ch}: words you know with it` },
+      el("span", { class: "tip-hz", lang: "zh-Hant" }, t.ch),
+      el(
+        "span",
+        { class: "tip-text" },
+        el("span", { class: "tip-line" }, el("b", null, t.reading), t.meaning ? " · " + t.meaning : "", " · in ", el("b", { class: "tip-learn" }, t.learning), " (learning)"),
+        el("span", { class: "tip-line tip-known" }, "You know ", t.known.map((k, i) => [i ? ", " : "", el("b", null, k)]), t.more > 0 ? ` +${t.more}` : "")
+      )
+    ),
+    el("button", { type: "button", class: "tip-next", "aria-label": "Another hanja", title: "Another hanja", onclick: (e) => { tipShift++; e.currentTarget.parentNode.querySelector(".tip")?.classList.add("tip-busy"); showStats(); } }, "↻")
+  );
+}
+
+/** Placeholder while the first tip loads: a shimmering square and two lines, the size of the tip. */
+function drawTipLoading() {
+  setTopInfo("home", el("span", { class: "tip tip-loading", "aria-label": "Loading" }, el("span", { class: "tip-hz chat-skel" }), el("span", { class: "tip-text" }, el("span", { class: "chat-skel" }), el("span", { class: "chat-skel short" }))));
+}
+
 async function showStats() {
   if (topKind !== "home") setTopInfo("home");
   if (!Vocab.active) return;
   const token = ++tipToken;
+  if (!topInfo.querySelector(".tip")) {
+    let cached = null;
+    try { cached = tipShift ? null : JSON.parse(localStorage.getItem(TIP_CACHE) || "null"); } catch {}
+    if (cached && cached.ch) drawTip(cached);
+    else drawTipLoading();
+  }
   const st = await Dict.stats().catch(() => null);
-  if (!st || token !== tipToken || topKind !== "home") return;
+  if (token !== tipToken || topKind !== "home") return;
+  if (!st) return topInfo.querySelector(".tip-loading") && setTopInfo("home"); // (no placeholder left behind)
   const times = await Vocab.learningTimes();
   if (token !== tipToken || topKind !== "home") return;
   const tip = st.hj ? pickHanjaTip(st, Vocab.all(), times, tipShift) : null;
-  if (!tip) return setTopInfo("home");
+  if (!tip) {
+    try { localStorage.removeItem(TIP_CACHE); } catch {}
+    return setTopInfo("home");
+  }
   const info = (await Dict.hanja([tip.ch]).catch(() => ({})))[tip.ch] || ["", ""];
   if (token !== tipToken || topKind !== "home") return;
   const meaning = (info[1] || "").split(/[;,]/)[0].trim();
   const reading = tip.reading || (info[0] || "").split(" ").slice(0, 2).join("/");
   const knownShown = tip.known.slice(0, 3);
-  const more = tip.known.length - knownShown.length;
-  setTopInfo(
-    "home",
-    el(
-      "a",
-      { class: "tip", href: hanjaHref(tip.ch) + "&mine=1", "aria-label": `${tip.ch}: words you know with it` },
-      el("span", { class: "tip-hz", lang: "zh-Hant" }, tip.ch),
-      el(
-        "span",
-        { class: "tip-text" },
-        el("span", { class: "tip-line" }, el("b", null, reading), meaning ? " · " + meaning : "", " · in ", el("b", { class: "tip-learn" }, tip.learning[0]), " (learning)"),
-        el("span", { class: "tip-line tip-known" }, "You know ", knownShown.map((k, i) => [i ? ", " : "", el("b", null, k)]), more > 0 ? ` +${more}` : "")
-      )
-    ),
-    el("button", { type: "button", class: "tip-next", "aria-label": "Another hanja", title: "Another hanja", onclick: () => { tipShift++; showStats(); } }, "↻")
-  );
+  const t = { ch: tip.ch, reading, meaning, learning: tip.learning[0], known: knownShown, more: tip.known.length - knownShown.length };
+  drawTip(t);
+  if (!tipShift) try { localStorage.setItem(TIP_CACHE, JSON.stringify(t)); } catch {}
 }
 
 /** Candidates: hanja in a word you are learning and in a few words you know (1 to 4: a hanja in dozens of your
@@ -1255,8 +1277,16 @@ function hanjaSection(page, key) {
     if (group && !group.querySelector("section")) group.remove();
   };
   const chars = items.flatMap((it) => Array.from(it.text).filter((c) => HAN.test(c)));
+  // While the meanings load (a small file per group of hanja, the first time): the spellings with shimmering lines.
+  const skel = el(
+    "div",
+    { class: "hanja-loading", "aria-label": "Loading hanja meanings" },
+    items.slice(0, Math.min(items.length, 3)).map((it) => el("div", { class: "hanja-skel" }, el("span", { class: "hz-text" }, it.text), el("span", { class: "chat-skel" })))
+  );
+  section.append(skel);
   Dict.hanja(chars)
     .then((table) => {
+      skel.remove();
       const rows = items.map((it) => hanjaRow(it, table)).filter(Boolean);
       if (!rows.length) return drop();
       appendParts(section, ...rows.slice(0, HANJA_SHOWN));

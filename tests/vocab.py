@@ -711,14 +711,14 @@ def main():
         api.db["학교"] = {"lemma": "학교", "status": "known", "inferred": 0, "source": "smarter-subs", "updated_at": 1000}
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#")
-        page.wait_for_selector(".top-home .tip", timeout=30000)
+        page.wait_for_selector(".top-home .tip:not(.tip-loading)", timeout=30000)
         assert page.inner_text(".tip-hz") == "工", page.inner_text(".top-home")  # the fresher learning word (공장) wins over 학원
         line = page.inner_text(".top-home .tip-text")
         assert "공장" in line and "공부" in line and "공" in line, line
         page.screenshot(path="/tmp/korean-dict-hanja-tip.png", clip={"x": 0, "y": 0, "width": 390, "height": 200})
         page.evaluate("localStorage.setItem('korean-dict-settings', JSON.stringify({bottomBar: true}))")
         page.reload()
-        page.wait_for_selector(".top-home .tip")
+        page.wait_for_selector(".top-home .tip:not(.tip-loading)")
         page.wait_for_timeout(300)
         fit = page.evaluate("(() => { const r = document.querySelector('#top-row').getBoundingClientRect(); const t = document.querySelector('.top-home').getBoundingClientRect(); return [r.top, r.bottom, t.top, t.bottom]; })()")
         assert fit[2] >= fit[0] - 1 and fit[3] <= fit[1] + 1, fit  # fits in the room the bar leaves
@@ -729,7 +729,15 @@ def main():
         chips = page.locator(".hanja-mine .mine-chip").all_inner_texts()
         assert chips[:1] == ["공장"] and "공부" in chips, chips  # learning first, then known
         page.go_back()
-        page.wait_for_selector(".top-home .tip")
+        page.wait_for_selector(".top-home .tip:not(.tip-loading)")
+        # Next visit: the last tip is drawn at once from the cache, before the API answers.
+        assert page.evaluate("JSON.parse(localStorage.getItem('korean-dict-tip')).ch") == "工"
+        api.mode = "down"
+        page.reload()
+        page.wait_for_function("document.querySelector('.tip-hz')?.textContent === '工'", timeout=3000)
+        api.mode = "ok"
+        page.reload()
+        page.wait_for_selector(".top-home .tip:not(.tip-loading)")
         page.click(".tip-next")  # ↻: the next one
         page.wait_for_function("document.querySelector('.tip-hz')?.textContent === '學'")
         ctx.close()

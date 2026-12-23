@@ -234,6 +234,41 @@ body.bottom-bar.entry-page #top-row {
   color: var(--l1);
   font-weight: 600;
 }
+.tip-loading .tip-hz {
+  height: 48px;
+  margin: 0;
+  border: 0;
+}
+.tip-loading .tip-text {
+  flex: 1;
+  gap: 8px;
+}
+.tip-loading .chat-skel {
+  margin: 0;
+}
+.tip-loading .chat-skel.short {
+  width: 60%;
+}
+.tip-busy {
+  opacity: 0.45;
+  transition: opacity 0.15s;
+}
+/* entry page: the hanja spellings with shimmering lines while their meanings load */
+.hanja-skel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+}
+.hanja-skel .hz-text {
+  flex: none;
+  font-size: 1.2rem;
+  color: var(--muted);
+}
+.hanja-skel .chat-skel {
+  flex: 1;
+  margin: 0;
+}
 .tip-next {
   flex: none;
   width: 36px;
