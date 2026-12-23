@@ -177,6 +177,10 @@ class FakeApi:
             if lemma in self.db:
                 return route.fulfill(headers=CORS, body=json.dumps({"lang": "ko", "word": self.db[lemma]}), content_type="application/json")
             return route.fulfill(status=404, headers=CORS, body='{"error":"not found"}', content_type="application/json")
+        if req.method == "GET" and path.startswith("/words?") and "since=" not in path:  # a full list, e.g. ?status=learning
+            want = path.split("status=")[1].split("&")[0].split(",") if "status=" in path else ["known", "learning", "ignored"]
+            words = sorted((w for w in self.db.values() if w["status"] in want), key=lambda w: w["updated_at"])
+            return route.fulfill(headers=CORS, body=json.dumps({"words": words, "more": False, "now": self.clock}), content_type="application/json")
         if req.method == "GET" and path.startswith("/words?"):
             since = int(path.split("since=")[1].split("&")[0])
             words = [w for w in self.db.values() if w["updated_at"] >= since]
@@ -266,7 +270,7 @@ def main():
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#q=먹다")
         page.wait_for_selector("#results li .hw")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         m = markers(page)
         assert "먹다:Known" in m, m
         assert api.auth and all(a == "Bearer fake-id-token" for a in api.auth), api.auth
@@ -275,11 +279,11 @@ def main():
         # A family member (공부하다 via 공부) and a loanword without a row (컴퓨터) show Known from the effective lists.
         page.goto(base + "#q=공부하다")
         page.wait_for_function("[...document.querySelectorAll('#results .hw')].some(n => n.textContent === '공부하다')")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert "공부하다:Known" in markers(page), markers(page)
         page.goto(base + "#q=컴퓨터")
         page.wait_for_function("[...document.querySelectorAll('#results .hw')].some(n => n.textContent === '컴퓨터')")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert "컴퓨터:Known" in markers(page), markers(page)
         page.goto(base + "#q=먹다")
         page.wait_for_selector("#results li .hw")
@@ -322,7 +326,7 @@ def main():
         # 4. Reload: shown from the cache at once, then the lists are read again (not ?since=).
         api.gets.clear()
         page.reload()
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         for _ in range(20):
             if api.gets:
                 break
@@ -407,7 +411,7 @@ def main():
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#q=먹다")
         page.wait_for_selector("#results li .hw")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert "먹다:Known" in markers(page), markers(page)
         assert api.gets[0] == EFF and api.gets[1] == EFF_PLAIN and api.gets[2].startswith("/words?lang=ko&since=0"), api.gets
         assert page.locator(".vocab-msg:not(:empty)").count() == 0
@@ -464,7 +468,7 @@ def main():
         api = FakeApi()
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#q=사과")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert "사과:Known" in markers(page), markers(page)
         assert api.gets[0] == EFF, api.gets
         page.goto(base + "#w=사과")
@@ -512,7 +516,7 @@ def main():
         api.legacy = True
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#q=먹다")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert "먹다:Known" in markers(page), markers(page)
         assert api.gets[0] == EFF, api.gets
         page.goto(base + "#w=먹다")
@@ -542,7 +546,7 @@ def main():
         api = FakeApi()
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#q=먹다")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         api.mode = "403"
         page.reload()
         page.wait_for_function("localStorage.getItem('korean-dict-vocab-eff') === null")
@@ -560,7 +564,7 @@ def main():
         api.bump()
         ctx, page = new_page(browser, base, api, True, errors, refresh_ms=300)
         page.goto(base + "#q=컴퓨터")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert api.gets[0] == EFF and not since(api), api.gets
         st = page.evaluate(stored)
         assert st["cursor"] == api.cursor and st["rules"] == 1 and st["pk"] == 1, st
@@ -594,7 +598,7 @@ def main():
         api.bump()
         ctx, page = new_page(browser, base, api, True, errors, refresh_ms=100)
         page.goto(base + "#q=먹다")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         api.page = 1
         api.db["가다"]["status"] = "known"; api.db["사랑"]["status"] = "learning"
         api.bump()
@@ -626,7 +630,7 @@ def main():
         api = FakeApi()
         ctx, page = new_page(browser, base, api, True, errors, refresh_ms=100)
         page.goto(base + "#q=먹다")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         assert page.evaluate(stored)["cursor"] is None
         api.loans.discard("컴퓨터")
         api.gets.clear()
@@ -645,7 +649,7 @@ def main():
         api.bump()
         ctx, page = new_page(browser, base, api, True, errors, soon_ms=600)
         page.goto(base + "#q=먹다")
-        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent)")
+        page.wait_for_function("[...document.querySelectorAll('#results .vs')].some(n => n.textContent && n.textContent !== 'Unknown')")
         page.wait_for_timeout(300)
         api.gets.clear()
         page.evaluate("Promise.all(['가다', '사랑', '공부', '바다', '사과'].map((w) => Vocab.set(w, 'known')))")
@@ -664,10 +668,13 @@ def main():
         #     your words with it as chips. Signed out: nothing.
         api = FakeApi()
         api.db["공장"] = {"lemma": "공장", "status": "learning", "inferred": 0, "source": "smarter-subs", "updated_at": 5000}  # 工場; 공부 (工夫) is known
+        # An older learning word with a hanja in a known word too: 학원 (學院) learning since 1000, 학교 (學校) known.
+        api.db["학원"] = {"lemma": "학원", "status": "learning", "inferred": 0, "source": "smarter-subs", "updated_at": 1000}
+        api.db["학교"] = {"lemma": "학교", "status": "known", "inferred": 0, "source": "smarter-subs", "updated_at": 1000}
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#")
         page.wait_for_selector(".top-home .tip", timeout=30000)
-        assert page.inner_text(".tip-hz") == "工", page.inner_text(".top-home")
+        assert page.inner_text(".tip-hz") == "工", page.inner_text(".top-home")  # the fresher learning word (공장) wins over 학원
         line = page.inner_text(".top-home .tip-text")
         assert "공장" in line and "공부" in line and "공" in line, line
         page.screenshot(path="/tmp/korean-dict-hanja-tip.png", clip={"x": 0, "y": 0, "width": 390, "height": 200})
@@ -685,8 +692,8 @@ def main():
         assert chips[:1] == ["공장"] and "공부" in chips, chips  # learning first, then known
         page.go_back()
         page.wait_for_selector(".top-home .tip")
-        page.click(".tip-next")  # ↻: only one candidate here, so the same one again
-        page.wait_for_selector(".top-home .tip")
+        page.click(".tip-next")  # ↻: the next one
+        page.wait_for_function("document.querySelector('.tip-hz')?.textContent === '學'")
         ctx.close()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
         page = ctx.new_page()
@@ -755,7 +762,25 @@ def main():
         page.wait_for_selector("#results .opt-spell")
         assert page.locator(".opt-add").count() == 0
         ctx.close()
-        print("19/19 add a word / phrase, shown as added when it exists (synced through the API)")
+        # Remove: marked ignored with the note cleared, the Add button comes back, and adding again works.
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#q=자체 휴강")
+        page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .remove-word')
+        page.click(".add-word .remove-word")
+        page.wait_for_selector(".add-word .opt-add:not([disabled])")
+        assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "ignored" and api.puts[-1][1]["note"] == "", api.puts[-1]
+        page.goto(base + "#q=자체")
+        page.goto(base + "#q=자체 휴강")  # still not shown as added
+        page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .opt-add')
+        page.wait_for_timeout(800)
+        assert page.locator(".add-word .vocab-box").count() == 0 and page.locator(".add-word .opt-add").is_enabled()
+        page.click(".add-word .opt-add")
+        page.wait_for_selector(".add-word .note-input")
+        page.click(".add-word .note-form button")
+        page.wait_for_selector(".add-word .vocab-box")
+        assert api.puts[-1][1]["status"] == "learning" and "Added to your words" in page.inner_text(".add-word"), api.puts[-1]
+        ctx.close()
+        print("19/19 add a word / phrase, shown as added when it exists (synced through the API), remove and add again")
 
         browser.close()
     assert not errors, errors

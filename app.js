@@ -289,7 +289,9 @@ async function showStats() {
   const token = ++tipToken;
   const st = await Dict.stats().catch(() => null);
   if (!st || token !== tipToken || topKind !== "home") return;
-  const tip = st.hj ? pickHanjaTip(st, Vocab.all(), tipShift) : null;
+  const times = await Vocab.learningTimes();
+  if (token !== tipToken || topKind !== "home") return;
+  const tip = st.hj ? pickHanjaTip(st, Vocab.all(), times, tipShift) : null;
   if (!tip) return setTopInfo("home");
   const info = (await Dict.hanja([tip.ch]).catch(() => ({})))[tip.ch] || ["", ""];
   if (token !== tipToken || topKind !== "home") return;
@@ -314,33 +316,42 @@ async function showStats() {
   );
 }
 
-/** Candidates: hanja in at least one learning word and one known word, ranked by how many known words they are in
-    (learner-level words first), the top 15 rotating by day. */
-function pickHanjaTip(st, statuses, shift) {
+/** Candidates: hanja in a word you are learning and in a few words you know (1 to 4: a hanja in dozens of your
+    words teaches you nothing new). Ranked by how recently you started learning the word, newest first: a word you
+    have just met gets the hook while it is fresh. The 10 freshest rotate by day (↻ for the next). If no hanja has
+    so few known words, any number will do. */
+function pickHanjaTip(st, statuses, learningAt, shift) {
   const level = new Map();
   for (const [code, rank] of [["초", 0], ["중", 1], ["고", 2]]) for (const k of st.lv[code] || []) level.set(k, rank);
-  const byChar = new Map(); // ch -> {learning: [keys], known: [keys], reading}
+  const byChar = new Map(); // ch -> {learning: [keys], known: [keys], reading, at}
   for (const [key, status] of statuses) {
     if (status !== "known" && status !== "learning") continue;
     const pairs = st.hj[key];
     if (!pairs) continue;
     for (let i = 0; i < pairs.length; i += 2) {
       const ch = pairs[i];
-      const c = byChar.get(ch) || { ch, learning: [], known: [], reading: "" };
+      const c = byChar.get(ch) || { ch, learning: [], known: [], reading: "", at: 0 };
       c[status].push(key);
-      if (status === "learning" && !c.reading && pairs[i + 1] !== "·") c.reading = pairs[i + 1];
+      if (status === "learning") {
+        const at = learningAt.get(key) || 0;
+        if (at >= c.at) {
+          c.at = at;
+          if (pairs[i + 1] !== "·") c.reading = pairs[i + 1];
+        }
+      }
       byChar.set(ch, c);
     }
   }
-  const order = (a, b) => (level.get(a) ?? 3) - (level.get(b) ?? 3) || a.localeCompare(b, "ko");
-  const cands = [...byChar.values()].filter((c) => c.learning.length && c.known.length);
-  if (!cands.length) return null;
-  cands.sort((a, b) => b.known.length - a.known.length || a.ch.localeCompare(b.ch));
-  const top = cands.slice(0, 15);
+  const all = [...byChar.values()].filter((c) => c.learning.length && c.known.length);
+  if (!all.length) return null;
+  const few = all.filter((c) => c.known.length <= 4);
+  const cands = (few.length ? few : all).sort((a, b) => b.at - a.at || a.known.length - b.known.length || a.ch.localeCompare(b.ch));
+  const top = cands.slice(0, 10);
   const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
   const tip = top[(day + shift) % top.length];
+  const order = (a, b) => (level.get(a) ?? 3) - (level.get(b) ?? 3) || a.localeCompare(b, "ko");
+  tip.learning.sort((a, b) => (learningAt.get(b) || 0) - (learningAt.get(a) || 0) || order(a, b)); // the freshest first
   tip.known.sort(order);
-  tip.learning.sort(order);
   return tip;
 }
 
@@ -373,7 +384,8 @@ function offerRecent(row) {
 
 /** Can this text still be added as your own word / phrase? Not when it is already a dictionary entry or one of your words. */
 function addable(key) {
-  return !exactHeadword && !Vocab.status(key);
+  const st = Vocab.status(key);
+  return !exactHeadword && (!st || st === "ignored"); // (removed words are ignored: they can be added again)
 }
 
 /** The options at the top of a search list: Spellcheck (ask Gemini what you meant) and, signed in,
@@ -451,12 +463,26 @@ function addWordRow(q) {
       box.focus();
     };
     paintNote(note);
+    const remove = el("button", { type: "button", class: "link remove-word" }, "Remove");
+    remove.addEventListener("click", async () => {
+      remove.disabled = true;
+      try {
+        await Vocab.removeWord(display);
+        li.classList.remove("wide");
+        btn.disabled = false;
+        setChildren(btn, el("span", { class: "ai-title" }, "＋ Add word / phrase"));
+        setChildren(li, btn);
+      } catch {
+        remove.disabled = false;
+        remove.textContent = "Couldn't remove. Try again";
+      }
+    });
     setChildren(
       li,
       el(
         "div",
         { class: "added" },
-        el("span", { class: "ai-title" }, display),
+        el("span", { class: "added-head" }, el("span", { class: "ai-title" }, display), remove),
         el("span", { class: "gloss" }, added ? "Added to your words as learning" : "Already in your words"),
         noteLine,
         vocabBox(key, display)
@@ -482,7 +508,7 @@ function addWordRow(q) {
   setTimeout(async () => {
     if (!li.isConnected || isEntry) return;
     const row = await Vocab.lookup(q);
-    if (row && row.exists && li.isConnected && !li.classList.contains("wide")) showAdded(false, row.note);
+    if (row && row.exists && row.status !== "ignored" && li.isConnected && !li.classList.contains("wide")) showAdded(false, row.note);
   }, 350);
   return li;
 }

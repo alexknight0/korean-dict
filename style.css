@@ -1707,3 +1707,14 @@ ul.options .note-line .muted {
 ul.options .note-line .link {
   font-size: 0.85rem;
 }
+
+ul.options .added-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+ul.options .remove-word {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}

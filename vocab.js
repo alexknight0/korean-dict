@@ -42,6 +42,7 @@ const Vocab = (() => {
   const marked = new Set(); // keys I marked this session (for the tooltip)
   const reasons = new Map(); // lemma -> Promise<string>
   const looked = new Map(); // lemma -> Promise<{exists, status}|null>: the API's own row for a word (add word / phrase)
+  let learningAt = null; // Promise<Map key -> when it became learning>, for the home page hanja tip (once a session)
   const viaOf = new Map(); // lemma -> the `via` of its last single-word read ("reviews" = probably known through reviews)
   let noPk = false; // the API has no probably_known support (learned this session): stop asking
   let noDelay = false; // POST /words/<lemma>/delay is missing (404): stop calling it
@@ -407,9 +408,27 @@ const Vocab = (() => {
       looked.delete(lemma); // ask the API now, not the saved answer
       const row = await this.lookup(display);
       if (!row) throw new Error("couldn't reach the API");
-      if (row.exists) return { added: false, lemma, note: row.note || "" };
+      if (row.exists && row.status !== "ignored") return { added: false, lemma, note: row.note || "" };
       await this.set(display, "learning", note);
       return { added: true, lemma, note };
+    },
+    /** When each learning word was marked (key -> ms), newest marks matter for the hanja tip. One read a session. */
+    learningTimes() {
+      if (!active) return Promise.resolve(new Map());
+      learningAt ||= (async () => {
+        const out = new Map();
+        try {
+          const res = await call("/words?lang=ko&status=learning&limit=5000");
+          if (res && res.ok) for (const w of (await res.json()).words || []) out.set(keyOf(w.lemma), w.updated_at || 0);
+        } catch {}
+        return out;
+      })();
+      return learningAt;
+    },
+    /** Removes a word you added (one the dictionary doesn't have). The API keeps every word on purpose (other apps
+        sync from its changes), so it is marked ignored and its note cleared; this site then treats it as not added. */
+    async removeWord(display) {
+      await this.set(display, "ignored", "");
     },
     /** Changes (or, with "", clears) the note on a word you added: what it means, for Malmun's cards. Keeps its status. */
     async setNote(display, note) {
@@ -451,6 +470,7 @@ const Vocab = (() => {
         viaReviews = viaOf.get(lemma) === "reviews";
       }
       looked.delete(lemma);
+      if (status === "learning" || byKey.get(keyOf(lemma))?.status === "learning") learningAt = null;
       const before = words.get(lemma);
       const beforeOwn = own.get(lemma);
       const at = Date.now();
