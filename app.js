@@ -238,8 +238,100 @@ function paintBox(box) {
   box.dataset.s = st;
 }
 
+// ------------------------------------------------------------------ separate meanings
+// Each meaning on an entry page can be learned as its own word ("Learn this meaning separately"; a variant in the
+// vocabulary API: Malmun makes cards for just that meaning). Shown only while signed in and while the API has /variants.
+
+const VARIANT_STATUS = ["learning", "known"];
+
+/** The placeholder for one meaning (`info` is {gloss, detail?, pos?, custom?}); paintVariant fills it in, and empties it signed out. */
+function variantBox(lemma, sense, info) {
+  const box = el("div", { class: "variant-box", hidden: true, "data-lemma": lemma, "data-sense": sense, "data-gloss": info.gloss });
+  if (info.detail) box.dataset.detail = info.detail;
+  if (info.pos) box.dataset.pos = info.pos;
+  if (info.custom) box.dataset.custom = "1";
+  paintVariant(box);
+  return box;
+}
+
+function paintVariant(box) {
+  const { lemma, sense } = box.dataset;
+  const on = Vocab.variantsAvailable;
+  const v = on ? Vocab.variant(lemma, sense) : null;
+  const state = !on ? "off" : v ? "added:" + v.status : "none";
+  box.hidden = !on;
+  if (box.dataset.state === state) return;
+  box.dataset.state = state;
+  const msg = (box.msg ||= el("span", { class: "vocab-msg", role: "status" })); // kept across repaints, so a failure message survives the rollback
+  const run = async (fn, failed) => {
+    msg.textContent = "";
+    try {
+      await fn();
+    } catch {
+      msg.textContent = failed;
+    }
+  };
+  if (!on) return setChildren(box);
+  if (!v) {
+    const info = { gloss: box.dataset.gloss, detail: box.dataset.detail, pos: box.dataset.pos, custom: !!box.dataset.custom };
+    const add = el("button", { type: "button", class: "btn-small variant-add" }, "Learn this meaning separately");
+    add.addEventListener("click", () => run(() => Vocab.addVariant(lemma, sense, info), "Couldn't save"));
+    return setChildren(box, add, msg);
+  }
+  const toggle = el(
+    "span",
+    { class: "seg", role: "group", "aria-label": "Status of this meaning" },
+    VARIANT_STATUS.map((st) =>
+      el("button", { type: "button", "data-set": st, "aria-pressed": String(v.status === st), onclick: () => run(() => Vocab.setVariantStatus(lemma, sense, st), "Couldn't save") }, VOCAB_LABEL[st])
+    )
+  );
+  const remove = el("button", { type: "button", class: "link variant-remove", onclick: () => run(() => Vocab.removeVariant(lemma, sense), "Couldn't remove") }, "Remove");
+  setChildren(box, el("span", { class: "variant-added" }, box.dataset.custom ? "“" + box.dataset.gloss + "”" : "Added as a separate word"), toggle, remove, msg);
+}
+
+/** "Add my own meaning": a meaning the dictionary lacks, with its own variant (id c<hash of the text>). Lists the ones you added. */
+function customVariants(lemma) {
+  const wrap = el("div", { class: "variant-custom", hidden: true, "data-lemma": lemma });
+  const list = el("div", { class: "variant-custom-list" });
+  const open = el("button", { type: "button", class: "link variant-custom-open" }, "Add my own meaning");
+  const msg = el("span", { class: "vocab-msg", role: "status" });
+  open.addEventListener("click", () => {
+    const input = el("input", { type: "text", class: "note-input", maxlength: "120", enterkeyhint: "done", autocomplete: "off", placeholder: "A meaning to learn on its own, in English", "aria-label": "My own meaning" });
+    const save = el("button", { type: "submit", class: "btn-small" }, "Add");
+    const form = el("form", { class: "note-form" }, input, save);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      save.disabled = true;
+      msg.textContent = "";
+      try {
+        await Vocab.addVariant(lemma, Vocab.customSense(text), { gloss: text, custom: true });
+        form.replaceWith(open);
+      } catch {
+        save.disabled = false;
+        msg.textContent = "Couldn't save";
+      }
+    });
+    open.replaceWith(form);
+    input.focus();
+  });
+  setChildren(wrap, list, open, msg);
+  wrap.paint = () => {
+    const on = Vocab.variantsAvailable;
+    wrap.hidden = !on;
+    const rows = on ? Vocab.variants(lemma).filter((r) => r.custom) : [];
+    for (const old of [...list.children]) if (!rows.some((r) => r.sense === old.dataset.sense)) old.remove();
+    for (const r of rows) if (!list.querySelector(`[data-sense="${r.sense}"]`)) list.append(variantBox(lemma, r.sense, { gloss: r.gloss, detail: r.detail, pos: r.pos, custom: true }));
+  };
+  wrap.paint();
+  return wrap;
+}
+
 /** Statuses changed (sync, sign-in or a tap): repaint what is on screen. */
 function paintVocab() {
+  for (const b of document.querySelectorAll(".variant-custom")) b.paint();
+  for (const b of document.querySelectorAll(".variant-box")) paintVariant(b);
   if (topKind === "home") showStats();
   for (const b of document.querySelectorAll(".opt-add[data-key]")) {
     b.disabled = !addable(b.dataset.key);
@@ -909,7 +1001,7 @@ function relationList(items, homAt, keyAt) {
   );
 }
 
-function krSection(entries, naver) {
+function krSection(entries, naver, lemma) {
   return el(
     "section",
     { class: "source kr" },
@@ -938,7 +1030,7 @@ function krSection(entries, naver) {
         el(
           "ol",
           { class: "senses" },
-          (e.senses || []).map((s) =>
+          (e.senses || []).map((s, n) =>
             el(
               "li",
               null,
@@ -949,7 +1041,10 @@ function krSection(entries, naver) {
               s.pat ? el("p", { class: "pat" }, "「" + s.pat + "」") : null,
               s.note ? el("p", { class: "note" }, s.note) : null,
               s.ex && s.ex.length ? krExamples(s.ex) : null,
-              s.rel && s.rel.length ? relationList(s.rel, null, 2) : null
+              s.rel && s.rel.length ? relationList(s.rel, null, 2) : null,
+              e.id && s.en && s.en[0] && s.en[0][0]
+                ? variantBox(lemma, `kr${e.id}.${n + 1}`, { gloss: s.en[0][0], detail: s.en[0][1] || s.def, pos: hasPos(e.pos) ? e.pos : "" })
+                : null
             )
           )
         ),
@@ -976,7 +1071,8 @@ function krExamples(ex) {
   );
 }
 
-function odSense(s) {
+function odSense(s, lemma, pos) {
+  const gloss = ((s.tl || []).find(([lang]) => lang === "영어") || [])[1];
   return el(
     "li",
     null,
@@ -1015,11 +1111,12 @@ function odSense(s) {
     s.idiom && s.idiom.length ? relationList(s.idiom, 2, 3) : null,
     s.hist ? el("p", { class: "hist" }, "History: " + s.hist) : null,
     (s.norm || []).map(([type, desc]) => el("p", { class: "note" }, `${type}: ${desc}`)),
+    s.t && gloss ? variantBox(lemma, "od" + s.t, { gloss: gloss.slice(0, 120), detail: s.def, pos: hasPos(pos) ? pos : "" }) : null,
     el("a", { class: "src", href: OPENDICT_SENSE + s.t, target: "_blank", rel: "noopener" }, "View on " + OD_NAME)
   );
 }
 
-function odWord(w, i, count, key, open) {
+function odWord(w, i, count, key, open, lemma) {
   const display = w.w || key;
   const orig =
     typeof w.orig === "string"
@@ -1054,19 +1151,19 @@ function odWord(w, i, count, key, open) {
       w.origin ? el("span", { class: "orig" }, "Etymology: " + w.origin) : null
     ),
     groups.map((g) =>
-      el("div", { class: "pos-group" }, hasPos(g.pos) ? el("p", { class: "pos", title: EN[g.pos] ? g.pos : null }, en(g.pos)) : null, el("ol", { class: "senses" }, g.senses.map(odSense)))
+      el("div", { class: "pos-group" }, hasPos(g.pos) ? el("p", { class: "pos", title: EN[g.pos] ? g.pos : null }, en(g.pos)) : null, el("ol", { class: "senses" }, g.senses.map((s) => odSense(s, lemma, g.pos))))
     )
   );
 }
 
-function odSection(words, key, hasKr) {
+function odSection(words, key, hasKr, lemma) {
   return el(
     "section",
     { class: "source od" },
     el("h2", null, OD_NAME, el("span", { class: "ko-name" }, "우리말샘")),
     words.map((w, i) => {
       const general = w.senses.some((s) => !s.type);
-      return odWord(w, i, words.length, key, general && i < (hasKr ? 2 : 3));
+      return odWord(w, i, words.length, key, general && i < (hasKr ? 2 : 3), lemma);
     })
   );
 }
@@ -1274,11 +1371,12 @@ async function showEntry(key) {
     }
     setChildren(entryEl,
       el("div", { class: "entry-head" }, el("h1", { "data-vkey": key, "data-display": display }, display), vocabBox(key, display)),
+      customVariants(Vocab.lemmaOf(display)),
       naver,
       // 기초사전 is written for learners (English equivalents); 우리말샘 for native speakers.
       ...(() => {
-        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr, naverLinks("span")) : null, hanjaSection(page, key)];
-        const koSections = [odShown && od.length ? odSection(od, key, kr.length > 0) : null];
+        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr, naverLinks("span"), Vocab.lemmaOf(display)) : null, hanjaSection(page, key)];
+        const koSections = [odShown && od.length ? odSection(od, key, kr.length > 0, Vocab.lemmaOf(display)) : null];
         const both = enSections.some(Boolean) && koSections.some(Boolean);
         return [
           readerGroup("for-en", "For English readers", "영어 풀이", enSections, both),

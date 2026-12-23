@@ -80,6 +80,12 @@ class FakeApi:
         self.stamps = {}  # lemma -> cursor value of its last change (status "none" = tombstone)
         self.snap = {}
         self.page = 5000  # rows per ?since= page
+        self.variants = {}  # (lemma, sense) -> row, as the API's /variants stores them
+        self.vgets = []  # GET /variants... paths (kept apart from self.gets)
+        self.vputs = []  # (lemma, sense, body)
+        self.vdeletes = []  # (lemma, sense)
+        self.no_variants = False  # an old API: every /variants call answers 404
+        self.fail_variants = False  # PUT/DELETE /variants answer 500 (GET still works)
 
     def universe(self):
         return sorted(set(self.db) | set(self.families) | set(self.families.values()) | self.loans | set(self.reviews))
@@ -129,6 +135,36 @@ class FakeApi:
             return "known", "loanword", None
         return "none", "none", None
 
+    def handle_variants(self, route, req, path):
+        from urllib.parse import unquote
+        reply = lambda status, body: route.fulfill(status=status, headers=CORS, body=json.dumps(body), content_type="application/json")
+        if self.no_variants:
+            return reply(404, {"error": "not found"})
+        if req.method == "GET":
+            self.vgets.append(path)
+            rows = sorted(self.variants.values(), key=lambda r: (r["lemma"], r["sense"]))
+            return reply(200, {"lang": "ko", "variants": rows, "now": self.clock})
+        if self.fail_variants:
+            return reply(500, {"error": "x"})
+        parts = path.split("?")[0].split("/")  # ["", "variants", lemma, sense]
+        lemma, sense = unquote(parts[2]), parts[3]
+        self.clock += 1000
+        if req.method == "DELETE":
+            self.vdeletes.append((lemma, sense))
+            if (lemma, sense) not in self.variants:
+                return reply(404, {"error": "not found"})
+            del self.variants[(lemma, sense)]
+            return reply(200, {"deleted": True, "now": self.clock})
+        body = json.loads(req.post_data)
+        self.vputs.append((lemma, sense, body))
+        row = self.variants.get((lemma, sense)) or {"lemma": lemma, "sense": sense, "detail": None, "pos": None, "custom": 0}
+        row = {**row, "status": body.get("status", row.get("status", "learning")), "source": body.get("source", "api"), "updated_at": body["at"]}
+        for k in ("gloss", "detail", "pos", "custom"):
+            if k in body:
+                row[k] = body[k]
+        self.variants[(lemma, sense)] = row
+        return reply(200, {"applied": True, "variant": row, "now": self.clock})
+
     def handle(self, route):
         req = route.request
         if req.method == "OPTIONS":
@@ -139,6 +175,8 @@ class FakeApi:
         if self.mode in ("403", "500"):
             return route.fulfill(status=int(self.mode), headers=CORS, body='{"error":"x"}', content_type="application/json")
         path = req.url[len(API):]
+        if path.startswith("/variants"):
+            return self.handle_variants(route, req, path)
         if req.method == "GET":
             if path.startswith("/words/") and "effective=1" not in path:
                 self.lookups.append(path)
@@ -781,6 +819,130 @@ def main():
         assert api.puts[-1][1]["status"] == "learning" and "Added to your words" in page.inner_text(".add-word"), api.puts[-1]
         ctx.close()
         print("19/19 add a word / phrase, shown as added when it exists (synced through the API), remove and add again")
+
+        # 20. Separate meanings (variants): "Learn this meaning separately" on an entry page, synced through /variants.
+        import os
+        shots = os.path.expanduser("~/.tmp/korean-dict-shots")
+        os.makedirs(shots, exist_ok=True)
+        BOX = "#entry .variant-box:not([hidden])"
+        api = FakeApi()
+        # signed out: no boxes, no /variants request
+        ctx, page = new_page(browser, base, api, False, errors)
+        page.goto(base + "#w=사과")
+        page.wait_for_selector("#entry h1")
+        page.wait_for_timeout(500)
+        assert page.locator(BOX).count() == 0 and page.locator("#entry .variant-custom:not([hidden])").count() == 0
+        assert not api.vgets and not api.auth
+        ctx.close()
+        # signed in: one button per meaning that has an id and an English gloss
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#w=사과")
+        page.wait_for_selector(BOX + " .variant-add")
+        senses = page.eval_on_selector_all("#entry .variant-box", "els => els.map(e => e.dataset.sense)")
+        assert all(re.fullmatch(r"(kr\d+\.\d+|od\d+)", x) for x in senses), senses
+        assert any(x.startswith("kr") for x in senses), senses
+        assert api.vgets and api.vgets[0] == "/variants?lang=ko", api.vgets
+        assert page.locator("#entry .variant-custom:not([hidden])").count() == 1
+        page.screenshot(path=shots + "/variants-button.png")
+        first = page.locator(BOX + " .variant-add").first
+        sense = first.evaluate("b => b.closest('.variant-box').dataset.sense")
+        gloss = first.evaluate("b => b.closest('.variant-box').dataset.gloss")
+        first.click()
+        page.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-added')
+        assert "Added as a separate word" in page.inner_text(f'#entry .variant-box[data-sense="{sense}"]')
+        assert page.get_attribute(f'#entry .variant-box[data-sense="{sense}"] [data-set=learning]', "aria-pressed") == "true"
+        assert len(api.vputs) == 1, api.vputs
+        vl, vs, vb = api.vputs[0]
+        assert (vl, vs) == ("사과", sense) and vb["status"] == "learning" and vb["gloss"] == gloss and vb["source"] == "korean-dict" and isinstance(vb["at"], int), api.vputs
+        assert vb.get("detail") and not vb["custom"], vb
+        assert not api.puts, api.puts  # never /words
+        page.screenshot(path=shots + "/variants-added.png")
+        # another device (a fresh browser context, same API): shown as added after load
+        ctx2, page2 = new_page(browser, base, api, True, errors)
+        page2.goto(base + "#w=사과")
+        page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-added')
+        assert page2.locator(BOX + " .variant-add").count() == len(senses) - 1
+        # Known toggle, then reload (cache) and Remove
+        page2.click(f'#entry .variant-box[data-sense="{sense}"] [data-set=known]')
+        page2.wait_for_function("(s) => document.querySelector(`#entry .variant-box[data-sense=\"${s}\"] [data-set=known]`)?.getAttribute('aria-pressed') === 'true'", arg=sense)
+        assert api.vputs[-1][1] == sense and api.vputs[-1][2]["status"] == "known" and "gloss" not in api.vputs[-1][2], api.vputs[-1]
+        assert api.variants[("사과", sense)]["status"] == "known"
+        page2.wait_for_function("JSON.parse(localStorage.getItem('korean-dict-variants') || '{\"rows\":[]}').rows.some(r => r.status === 'known')")  # saved once the PUT answered
+        page2.reload()
+        page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-added')
+        assert page2.get_attribute(f'#entry .variant-box[data-sense="{sense}"] [data-set=known]', "aria-pressed") == "true"
+        assert page2.evaluate("JSON.parse(localStorage.getItem('korean-dict-variants')).rows.length") == 1
+        page2.click(f'#entry .variant-box[data-sense="{sense}"] .variant-remove')
+        page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
+        assert api.vdeletes == [("사과", sense)] and not api.variants, api.vdeletes
+        ctx2.close()
+        # the first device sees the removal on its next read (reload)
+        page.reload()
+        page.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
+        # a write the API refuses is rolled back with a message
+        api.fail_variants = True
+        page.click(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
+        page.wait_for_function("(s) => document.querySelector(`#entry .variant-box[data-sense=\"${s}\"] .vocab-msg`)?.textContent === \"Couldn't save\"", arg=sense)
+        assert page.locator(f'#entry .variant-box[data-sense="{sense}"] .variant-added').count() == 0 and not api.variants
+        api.fail_variants = False
+        ctx.close()
+        print("20a/20 variants: buttons per meaning, added state, synced to another device, Known, Remove, rollback")
+
+        # own meaning: id c<base36 fnv1a>, listed under the title with its toggle and Remove
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#w=사과")
+        page.wait_for_selector("#entry .variant-custom-open")
+        page.click("#entry .variant-custom-open")
+        page.fill("#entry .variant-custom .note-input", "to apologise")
+        page.press("#entry .variant-custom .note-input", "Enter")
+        page.wait_for_selector("#entry .variant-custom-list .variant-added")
+        want = page.evaluate("Vocab.customSense('to apologise')")
+        assert re.fullmatch(r"c[0-9a-z]{1,7}", want), want
+        cl, cs, cb = api.vputs[-1]
+        assert (cl, cs) == ("사과", want) and cb["custom"] == 1 and cb["gloss"] == "to apologise" and cb["status"] == "learning" and "detail" not in cb, api.vputs[-1]
+        page.screenshot(path=shots + "/variants-custom.png")
+        page.reload()
+        page.wait_for_selector("#entry .variant-custom-list .variant-added")
+        assert "to apologise" in page.inner_text("#entry .variant-custom-list")
+        page.click("#entry .variant-custom-list .variant-remove")
+        page.wait_for_function("document.querySelectorAll('#entry .variant-custom-list .variant-box').length === 0")
+        assert api.vdeletes[-1] == ("사과", want) and not api.variants
+        # the id is the 32-bit FNV-1a of the NFC bytes in base 36 (checked against a reference computed here)
+        h = 0x811C9DC5
+        for b in "to apologise".encode():
+            h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+        n, digits = h, ""
+        while n:
+            n, r = divmod(n, 36)
+            digits = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + digits
+        assert want == "c" + digits, (want, digits)
+        ctx.close()
+        print("20b/20 own meaning: custom id, listed, survives reload, Remove")
+
+        # 403: acts as signed out (boxes gone, cache cleared); an old API (404): boxes hidden, the rest works
+        api.variants[("사과", "kr66371.1")] = {"lemma": "사과", "sense": "kr66371.1", "gloss": "apple", "detail": None, "pos": None, "status": "learning", "custom": 0}
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#w=사과")
+        page.wait_for_selector("#entry .variant-box .variant-added")
+        api.mode = "403"
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.evaluate("Vocab.start()")
+        page.wait_for_function("document.querySelectorAll('#entry .variant-box:not([hidden])').length === 0")
+        assert page.evaluate("localStorage.getItem('korean-dict-variants')") is None
+        ctx.close()
+        api.mode = "ok"
+        api.no_variants = True
+        ctx, page = new_page(browser, base, api, True, errors)
+        page.goto(base + "#w=사과")
+        page.wait_for_selector("#entry .vocab-box button")
+        page.wait_for_timeout(600)
+        assert page.locator(BOX).count() == 0 and page.locator("#entry .variant-custom:not([hidden])").count() == 0
+        assert page.locator("#entry .vocab-msg:not(:empty)").count() == 0
+        page.click(LEARN)
+        page.wait_for_function("document.querySelector('#entry .vocab-box [data-set=learning]')?.getAttribute('aria-pressed') === 'true'")
+        ctx.close()
+        api.no_variants = False
+        print("20c/20 403 clears the variants, an old API (404) hides the buttons and nothing breaks")
 
         browser.close()
     assert not errors, errors

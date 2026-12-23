@@ -13,12 +13,18 @@
 // replaces the whole set as before. If /effective is missing or fails, the old whole-list ?since=
 // sync is used quietly for the session. Words are keyed by their dictionary headword (lemma); rows of the
 // site have a key without spaces/hyphens, so lookups go through Dict.toKey(lemma).
+//
+// Separate meanings ("variants": one meaning of a word learned as its own word, GET/PUT/DELETE /variants,
+// vocab-api migration 0007) are a second, small list: all of them are read in full on the same triggers as the
+// word lists and kept in localStorage. A 403 clears it like the word lists; a 404 (an API without variants)
+// hides the feature for the session; other failures keep the cached list. Variants never touch /words.
 "use strict";
 
 const Vocab = (() => {
   const API = window.VOCAB_API || "https://vocab-api.alexknight0.workers.dev";
   const CACHE = "korean-dict-vocab"; // old explicit list (the fallback cache)
   const CACHE_EFF = "korean-dict-vocab-eff"; // {now, at, cursor, rules, pk, words: [[lemma, status]]} (older: {now, at, lists})
+  const CACHE_VAR = "korean-dict-variants"; // {at, rows: [{lemma, sense, gloss, detail, pos, status, custom}]}
   const SOURCE = "korean-dict";
   const OVERLAP_MS = 5000; // re-read a little before the last sync time (the API says to)
   const REFRESH_MS = 60000; // fallback (?since=): at most one background refresh a minute
@@ -48,6 +54,9 @@ const Vocab = (() => {
   let noDelay = false; // POST /words/<lemma>/delay is missing (404): stop calling it
   let now = 0; // the API's clock at the last ?since= sync
   let effNow = 0; // ... and at the last /effective read
+  let variantRows = new Map(); // "lemma\n sense" -> variant row from /variants
+  const variantBusy = new Map(); // same key -> number of my writes in flight (a read must not undo them)
+  let noVariants = false; // GET /variants answered 404 (an old API): the feature is off
   let active = false;
   let lastRefresh = 0;
   let running = null;
@@ -56,6 +65,13 @@ const Vocab = (() => {
   /** The lemma sent to the API for an entry: its headword, without the ^ and - marks. */
   const lemmaOf = (display) => String(display).replace(/\^/g, " ").replace(/-/g, "").replace(/\s+/g, " ").trim().normalize("NFC");
   const keyOf = (lemma) => lemma.replace(/[\s^-]/g, "");
+  const vkey = (lemma, sense) => lemma + "\n" + sense;
+  /** Id of a meaning of your own: "c" + base 36 of the 32-bit FNV-1a of its NFC text (stays the same when the text is edited elsewhere). */
+  function customSense(text) {
+    let h = 0x811c9dc5;
+    for (const b of new TextEncoder().encode(String(text).normalize("NFC").trim())) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+    return "c" + h.toString(36);
+  }
 
   /** The sign-in is stored by Firebase in localStorage; its presence is the cheap "signed in" hint. */
   function hintSignedIn() {
@@ -121,7 +137,40 @@ const Vocab = (() => {
         mode = "effective";
       }
     } catch {}
+    try {
+      const v = JSON.parse(localStorage.getItem(CACHE_VAR) || "null");
+      if (v && Array.isArray(v.rows)) variantRows = new Map(v.rows.filter((r) => r && r.lemma && r.sense).map((r) => [vkey(r.lemma, r.sense), r]));
+    } catch {}
     rebuild();
+  }
+
+  function saveVariants() {
+    try {
+      localStorage.setItem(CACHE_VAR, JSON.stringify({ at: Date.now(), rows: [...variantRows.values()] }));
+    } catch {}
+  }
+
+  /** Reads every variant (GET /variants?lang=ko). Never throws; 403 acts as signed out, 404 turns the feature off. */
+  async function readVariants() {
+    if (!active || noVariants) return;
+    try {
+      const res = await call("/variants?lang=ko");
+      if (!res) return;
+      if (res.status === 403) return clear();
+      if (res.status === 404) { noVariants = true; variantRows = new Map(); changed(); return; }
+      if (!res.ok) return;
+      const body = await res.json();
+      if (!body || !Array.isArray(body.variants)) return;
+      const next = new Map(body.variants.map((r) => [vkey(r.lemma, r.sense), r]));
+      for (const k of variantBusy.keys()) { // a write of mine is in flight: keep what I show for it
+        if (variantRows.has(k)) next.set(k, variantRows.get(k)); else next.delete(k);
+      }
+      variantRows = next;
+      saveVariants();
+      changed();
+    } catch {
+      // offline / API down: keep showing the cached list
+    }
   }
 
   function clear() {
@@ -145,7 +194,10 @@ const Vocab = (() => {
     noDelay = false;
     now = 0;
     effNow = 0;
-    try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); } catch {}
+    variantRows = new Map();
+    variantBusy.clear();
+    noVariants = false;
+    try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); localStorage.removeItem(CACHE_VAR); } catch {}
     changed();
   }
 
@@ -301,11 +353,15 @@ const Vocab = (() => {
       try {
         if (!useFallback) {
           const r = await readEffective();
-          if (r !== "failed") return;
-          if (!active) return;
-          useFallback = true; // quietly: the old path for the rest of the session
+          if (r === "failed") {
+            if (!active) return;
+            useFallback = true; // quietly: the old path for the rest of the session
+            await readExplicit();
+          }
+        } else {
+          await readExplicit();
         }
-        await readExplicit();
+        await readVariants();
       } finally {
         running = null;
       }
@@ -362,6 +418,35 @@ const Vocab = (() => {
     } catch {}
   }
 
+  /** Applies a variant change at once (`row` null removes it), sends it, and puts the old state back if that fails. */
+  async function writeVariant(lemma, sense, row, method, body) {
+    const k = vkey(lemma, sense);
+    const before = variantRows.get(k);
+    variantBusy.set(k, (variantBusy.get(k) || 0) + 1);
+    if (row) variantRows.set(k, row); else variantRows.delete(k);
+    changed();
+    try {
+      const res = await call(`/variants/${encodeURIComponent(lemma)}/${encodeURIComponent(sense)}?lang=ko`, {
+        method,
+        ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, at: Date.now() }) } : {}),
+      });
+      if (!res || (!res.ok && !(method === "DELETE" && res.status === 404))) throw new Error(res ? "HTTP " + res.status : "signed out");
+      if (res.ok && method === "PUT") {
+        const b = await res.json().catch(() => null);
+        if (b && b.variant && variantRows.has(k)) variantRows.set(k, b.variant);
+      }
+      saveVariants();
+      changed();
+    } catch (err) {
+      if (before) variantRows.set(k, before); else variantRows.delete(k);
+      changed();
+      throw err;
+    } finally {
+      const n = (variantBusy.get(k) || 1) - 1;
+      if (n) variantBusy.set(k, n); else variantBusy.delete(k);
+    }
+  }
+
   return {
     STATUSES,
     lemmaOf,
@@ -375,7 +460,7 @@ const Vocab = (() => {
     init(loader) {
       loadAI = loader;
       if (hintSignedIn()) this.start();
-      else try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); } catch {}
+      else try { localStorage.removeItem(CACHE); localStorage.removeItem(CACHE_EFF); localStorage.removeItem(CACHE_VAR); } catch {}
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") refresh();
       });
@@ -411,6 +496,37 @@ const Vocab = (() => {
       if (row.exists && row.status !== "ignored") return { added: false, lemma, note: row.note || "" };
       await this.set(display, "learning", note);
       return { added: true, lemma, note };
+    },
+    /** True unless the API said it has no /variants (then the "learn this meaning separately" buttons are hidden). */
+    get variantsAvailable() { return active && !noVariants; },
+    customSense,
+    /** The variant (separate meaning) of this word with this sense id: {lemma, sense, gloss, detail, pos, status, custom}, or null. */
+    variant(display, sense) { return active ? variantRows.get(vkey(lemmaOf(display), sense)) || null : null; },
+    /** Every variant of this word, in the order the API gave them (sorted by sense). */
+    variants(display) {
+      const lemma = lemmaOf(display);
+      return active ? [...variantRows.values()].filter((r) => r.lemma === lemma) : [];
+    },
+    /** Learns one meaning of a word as its own word: PUT /variants/<lemma>/<sense> as learning. `info` is {gloss, detail?, pos?, custom?}.
+        Shown at once, rolled back and rejected if the API refuses. */
+    addVariant(display, sense, info) {
+      const lemma = lemmaOf(display);
+      const row = { lemma, sense, gloss: String(info.gloss).trim().slice(0, 120), status: "learning", custom: info.custom ? 1 : 0, source: SOURCE };
+      if (info.detail) row.detail = String(info.detail).trim().slice(0, 300);
+      if (info.pos) row.pos = String(info.pos).slice(0, 20);
+      const body = { status: "learning", gloss: row.gloss, custom: row.custom, source: SOURCE, ...(row.detail ? { detail: row.detail } : {}), ...(row.pos ? { pos: row.pos } : {}) };
+      return writeVariant(lemma, sense, row, "PUT", body);
+    },
+    /** Changes a separate meaning's status (learning / known). Same rules as addVariant. */
+    setVariantStatus(display, sense, status) {
+      const lemma = lemmaOf(display);
+      const cur = variantRows.get(vkey(lemma, sense));
+      if (!cur) return Promise.reject(new Error("no such meaning"));
+      return writeVariant(lemma, sense, { ...cur, status }, "PUT", { status, source: SOURCE });
+    },
+    /** Deletes a separate meaning (DELETE /variants/<lemma>/<sense>; the word itself is untouched). */
+    removeVariant(display, sense) {
+      return writeVariant(lemmaOf(display), sense, null, "DELETE", null);
     },
     /** When each learning word was marked (key -> ms), newest marks matter for the hanja tip. One read a session. */
     learningTimes() {
