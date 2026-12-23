@@ -373,16 +373,57 @@ function optionRows(query) {
 function addWordRow(q) {
   const li = el("li", { class: "add-word" });
   const key = Dict.toKey(Vocab.lemmaOf(q));
-  const label = () => [
-    el("span", { class: "ai-title" }, "＋ Add word / phrase"),
-  ];
-  const btn = el("button", { type: "button", class: "row opt-add", "data-key": key }, ...label());
+  const display = Vocab.lemmaOf(q);
+  const btn = el("button", { type: "button", class: "row opt-add", "data-key": key }, el("span", { class: "ai-title" }, "＋ Add word / phrase"));
   btn.disabled = !addable(key);
   btn.title = btn.disabled ? "Already an entry" : "";
-  /** The added state: the phrase, a note, and its Unknown / Learning / Known toggle (the row takes the whole line). */
-  const showAdded = (added) => {
-    const display = Vocab.lemmaOf(q);
+
+  /** What it means, in your words: Malmun uses it as the meaning on the cards it makes, so Gemini doesn't take
+      slang such as 텅장 for a typo (of 통장). Saved as the word's note in the vocabulary API. */
+  const noteForm = (initial, onSave, saveLabel) => {
+    const box = el("input", {
+      type: "text", class: "note-input", value: initial, maxlength: "300", enterkeyhint: "done", autocomplete: "off",
+      placeholder: "What does it mean? e.g. empty bank account (slang)", "aria-label": "What it means",
+    });
+    const msg = el("span", { class: "vocab-msg", role: "status" });
+    const save = el("button", { type: "submit", class: "btn-small" }, saveLabel);
+    const form = el("form", { class: "note-form" }, box, save, msg);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      save.disabled = true;
+      msg.textContent = "";
+      try {
+        await onSave(box.value.trim());
+      } catch {
+        save.disabled = false;
+        msg.textContent = "Couldn't save";
+      }
+    });
+    return { form, box };
+  };
+
+  /** The added state: the phrase, its meaning (tap Edit to change it), and its Unknown / Learning / Known toggle. */
+  const showAdded = (added, note) => {
     li.classList.add("wide");
+    const noteLine = el("span", { class: "gloss note-line" });
+    const paintNote = (text) => {
+      setChildren(
+        noteLine,
+        text ? el("span", null, text) : el("span", { class: "muted" }, "No meaning saved"),
+        " ",
+        el("button", { type: "button", class: "link", onclick: () => editNote(text) }, text ? "Edit" : "Add meaning")
+      );
+    };
+    const editNote = (text) => {
+      const { form, box } = noteForm(text, async (value) => {
+        await Vocab.setNote(display, value);
+        paintNote(value);
+        form.replaceWith(noteLine);
+      }, "Save");
+      noteLine.replaceWith(form);
+      box.focus();
+    };
+    paintNote(note);
     setChildren(
       li,
       el(
@@ -390,31 +431,31 @@ function addWordRow(q) {
         { class: "added" },
         el("span", { class: "ai-title" }, display),
         el("span", { class: "gloss" }, added ? "Added to your words as learning" : "Already in your words"),
+        noteLine,
         vocabBox(key, display)
       )
     );
   };
-  btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    setChildren(btn, el("span", { class: "ai-title" }, "Adding…"));
-    try {
-      const r = await Vocab.addWord(q);
-      showAdded(r.added);
-    } catch {
-      btn.disabled = false;
-      setChildren(btn, el("span", { class: "ai-title" }, "Couldn't add it. Tap to try again"));
-    }
+
+  // Tap: ask what it means (optional), then add it as learning with that note.
+  btn.addEventListener("click", () => {
+    li.classList.add("wide");
+    const { form, box } = noteForm("", async (note) => {
+      const r = await Vocab.addWord(q, note);
+      showAdded(r.added, r.note);
+    }, "Add");
+    setChildren(li, el("div", { class: "added" }, el("span", { class: "ai-title" }, "Add “" + display + "”"), form));
+    box.focus();
   });
   setChildren(li, btn);
   // One rule for every word the API has but this dictionary doesn't: whatever its status (unknown too), and whether
   // you added it here, on another device or another app put it there, it shows in this box with its toggle, as if
-  // you had added it (adding = putting it in the API). Dictionary entries never expand: their status is on their row. Waits a moment so a
-  // search that is replaced while you type costs nothing (the row is gone by then).
-  const isEntry = exactHeadword; // a dictionary entry: never expanded (its status is on its row and its page)
+  // you had added it (adding = putting it in the API). Dictionary entries never expand: their status is on their row.
+  const isEntry = exactHeadword;
   setTimeout(async () => {
     if (!li.isConnected || isEntry) return;
     const row = await Vocab.lookup(q);
-    if (row && row.exists && li.isConnected && !li.classList.contains("wide")) showAdded(false);
+    if (row && row.exists && li.isConnected && !li.classList.contains("wide")) showAdded(false, row.note);
   }, 350);
   return li;
 }

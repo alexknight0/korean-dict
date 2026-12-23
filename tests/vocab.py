@@ -187,6 +187,10 @@ class FakeApi:
             body = json.loads(req.post_data)
             self.clock += 1000
             word = {"lemma": lemma, "status": body["status"], "inferred": 0, "source": body["source"], "updated_at": body["at"]}
+            if "note" in body:
+                word["note"] = body["note"] or None
+            elif lemma in self.db and self.db[lemma].get("note"):
+                word["note"] = self.db[lemma]["note"]
             self.db[lemma] = word
             self.puts.append((lemma, body, path))
             if self.inc:
@@ -710,13 +714,24 @@ def main():
         page.goto(base + "#q=자체 휴강")
         page.wait_for_selector(".add-word .opt-add")
         page.click(".add-word .opt-add")
+        page.wait_for_selector(".add-word .note-input")  # asks what it means first (for Malmun's cards)
+        page.fill(".add-word .note-input", "class cancelled by the lecturer")
+        page.click(".add-word .note-form button")
         page.wait_for_selector(".add-word .vocab-box")
         assert len(api.puts) == 1 and api.puts[0][0] == "자체 휴강" and api.puts[0][1]["status"] == "learning" and api.puts[0][1]["source"] == "korean-dict", api.puts
+        assert api.puts[0][1]["note"] == "class cancelled by the lecturer", api.puts
+        assert "class cancelled by the lecturer" in page.inner_text(".add-word .note-line")
+        # Edit the meaning later: keeps the status, sends the new note.
+        page.click(".add-word .note-line .link")
+        page.fill(".add-word .note-input", "class cancelled on the lecturer's own decision")
+        page.click(".add-word .note-form button")
+        page.wait_for_selector(".add-word .note-line")
+        assert api.puts[-1][1]["note"] == "class cancelled on the lecturer's own decision" and api.puts[-1][1]["status"] == "learning", api.puts
         assert "Added to your words" in page.inner_text(".add-word")
         assert page.get_attribute(".add-word [data-set=learning]", "aria-pressed") == "true"
         page.click(".add-word [data-set=known]")  # then mark it as you like
         page.wait_for_function("document.querySelector('.add-word [data-set=known]').getAttribute('aria-pressed') === 'true'")
-        assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "known", api.puts
+        assert api.puts[-1][0] == "자체 휴강" and api.puts[-1][1]["status"] == "known" and "note" not in api.puts[-1][1], api.puts  # a status change leaves the note alone
         page.goto(base + "#q=가다")  # a dictionary entry you have marked: the button stays, greyed out, not expanded
         page.wait_for_selector('#results[data-query="가다"] .add-word .opt-add')
         page.wait_for_timeout(800)
@@ -737,6 +752,7 @@ def main():
         page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .vocab-box')
         assert "Already in your words" in page.inner_text(".add-word")
         assert page.get_attribute(".add-word [data-set=known]", "aria-pressed") == "true"  # the status set on the first device
+        assert "own decision" in page.inner_text(".add-word .note-line")  # and the meaning
         # A word another app put in the API as unknown, which the dictionary doesn't have: the same added view.
         api.db["존맛탱"] = {"lemma": "존맛탱", "status": "unknown", "inferred": 0, "source": "smarter-subs", "updated_at": 5000}
         page.goto(base + "#q=존맛탱")

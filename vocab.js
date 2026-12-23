@@ -401,15 +401,22 @@ const Vocab = (() => {
     reason,
     /** Adds a word or phrase of your own (one the dictionary may not have): when the API has no row for it
         yet, it is saved as learning; when it has one, nothing changes. Resolves {added, lemma}. */
-    async addWord(display) {
+    async addWord(display, note = "") {
       const lemma = lemmaOf(display);
       if (!lemma) throw new Error("nothing to add");
       looked.delete(lemma); // ask the API now, not the saved answer
       const row = await this.lookup(display);
       if (!row) throw new Error("couldn't reach the API");
-      if (row.exists) return { added: false, lemma };
-      await this.set(display, "learning");
-      return { added: true, lemma };
+      if (row.exists) return { added: false, lemma, note: row.note || "" };
+      await this.set(display, "learning", note);
+      return { added: true, lemma, note };
+    },
+    /** Changes (or, with "", clears) the note on a word you added: what it means, for Malmun's cards. Keeps its status. */
+    async setNote(display, note) {
+      const lemma = lemmaOf(display);
+      const row = await this.lookup(display);
+      const status = row?.status || byKey.get(keyOf(lemma))?.status || "learning";
+      await this.set(display, status, note);
     },
     /** The API's own row for a word or phrase: {exists, status}, or null when signed out or the API fails.
         Saved per lemma until you change it, so searching again costs nothing. This is how a word added on
@@ -423,7 +430,7 @@ const Vocab = (() => {
             const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko`);
             if (res && res.ok) {
               const b = await res.json();
-              return { exists: true, status: b.word?.status || b.status };
+              return { exists: true, status: b.word?.status || b.status, note: b.word?.note ?? b.note ?? "" };
             }
             if (res && res.status === 404) return { exists: false };
           } catch {}
@@ -433,8 +440,9 @@ const Vocab = (() => {
       }
       return looked.get(lemma);
     },
-    /** Sets a word's status. Updates the list at once; rolls back and rejects if the API refuses. */
-    async set(display, status) {
+    /** Sets a word's status (and, when `note` is a string, its note). Updates the list at once; rolls back and
+        rejects if the API refuses. */
+    async set(display, status, note = null) {
       const lemma = lemmaOf(display);
       // Known only through reviews and now marked learning: the API is told to delay the cutoff afterwards.
       let viaReviews = false;
@@ -457,7 +465,7 @@ const Vocab = (() => {
         const res = await call(`/words/${encodeURIComponent(lemma)}?lang=ko`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status, source: SOURCE, at }),
+          body: JSON.stringify({ status, source: SOURCE, at, ...(typeof note === "string" ? { note } : {}) }),
         });
         if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
         const body = await res.json();

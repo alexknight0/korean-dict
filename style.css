@@ -1658,3 +1658,38 @@ ul.options .added {
 ul.options .added .vocab-box {
   margin-top: 8px;
 }
+
+/* Add word / phrase: what it means (saved as the word's note, used by Malmun's cards) */
+.note-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.note-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--tag-bg);
+  color: var(--fg);
+  font: inherit;
+}
+.note-input:focus {
+  outline: 1px solid var(--accent);
+}
+.note-form .btn-small {
+  margin: 0;
+}
+ul.options .note-line {
+  white-space: normal;
+  color: var(--fg);
+}
+ul.options .note-line .muted {
+  color: var(--muted);
+}
+ul.options .note-line .link {
+  font-size: 0.85rem;
+}
