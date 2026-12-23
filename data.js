@@ -116,7 +116,19 @@ const Dict = (() => {
   // Similar-sounding jamo, for misspellings (ㄷ/ㅌ/ㄸ, ㅗ/ㅓ/ㅜ ...). Indexes into the Unicode
   // syllable layout: 19 initials, 21 vowels, 28 finals (0 = none).
   const SIMILAR_INITIAL = { 0: [15, 1], 1: [0, 15], 15: [0, 1], 3: [16, 4], 4: [3, 16], 16: [3, 4], 7: [17, 8], 8: [7, 17], 17: [7, 8], 12: [14, 13], 13: [12, 14], 14: [12, 13], 9: [10], 10: [9] };
-  const SIMILAR_VOWEL = { 8: [4, 13, 18], 4: [8, 13, 18, 0], 13: [8, 4, 18], 18: [13, 4, 8, 20], 1: [5, 0], 5: [1, 20], 0: [4, 1], 2: [6], 6: [2, 4], 12: [17], 17: [12], 3: [7], 7: [3], 9: [14, 10], 14: [9], 10: [15, 11, 1], 15: [10, 11, 5], 11: [10, 15, 16], 16: [20, 11], 20: [5, 18, 16], 19: [20, 18] };
+  // Vowel mix-ups, as pairs (both ways): similar sounds (ㅓ/ㅗ/ㅜ/ㅡ, ㅐ/ㅔ, ㅙ/ㅞ/ㅚ), a y- left out or added
+  // (ㅓ/ㅕ, ㅗ/ㅛ, ㅜ/ㅠ, ㅏ/ㅑ, ㅐ/ㅒ, ㅔ/ㅖ) and a w- left out or added (ㅗ/ㅘ, ㅜ/ㅝ, ㅜ/ㅟ, ㅣ/ㅟ, ㅡ/ㅢ, ㅣ/ㅢ).
+  // Indexes: ㅏ0 ㅐ1 ㅑ2 ㅒ3 ㅓ4 ㅔ5 ㅕ6 ㅖ7 ㅗ8 ㅘ9 ㅙ10 ㅚ11 ㅛ12 ㅜ13 ㅝ14 ㅞ15 ㅟ16 ㅠ17 ㅡ18 ㅢ19 ㅣ20.
+  const VOWEL_PAIRS = [
+    [8, 4], [8, 13], [8, 18], [4, 13], [4, 18], [13, 18], [4, 0], [18, 20], [1, 5], [1, 0], [5, 20], [3, 7], [10, 15], [10, 11], [11, 15], [16, 11], [20, 16],
+    [0, 2], [4, 6], [8, 12], [13, 17], [1, 3], [5, 7], [6, 12], [12, 17], [2, 6],
+    [8, 9], [13, 14], [13, 16], [18, 19], [20, 19], [9, 14], [0, 9], [4, 14],
+  ];
+  const SIMILAR_VOWEL = {};
+  for (const [a, b] of VOWEL_PAIRS) {
+    (SIMILAR_VOWEL[a] ||= []).includes(b) || SIMILAR_VOWEL[a].push(b);
+    (SIMILAR_VOWEL[b] ||= []).includes(a) || SIMILAR_VOWEL[b].push(a);
+  }
   const T_FINALS = [7, 19, 20, 22, 23, 25, 27]; // ㄷ ㅅ ㅆ ㅈ ㅊ ㅌ ㅎ all sound like [t]
   const SIMILAR_FINAL = { 0: [21, 27], 1: [24, 2], 2: [1, 24], 24: [1, 2], 17: [26], 26: [17], 4: [16, 21], 16: [4, 21], 21: [4, 16, 0] };
   for (const f of T_FINALS) SIMILAR_FINAL[f] = T_FINALS.filter((x) => x !== f);

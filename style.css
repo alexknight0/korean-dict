@@ -1733,6 +1733,70 @@ ul.options .remove-word {
   padding: 5px 10px;
   font-size: 0.85rem;
 }
+/* not added yet: only a small ⋮ at the meaning's top right, with "Learn this meaning separately" in its menu */
+ol.senses > li:has(> .variant-box[data-state="none"]),
+.pos-group li:has(> .variant-box[data-state="none"]) {
+  position: relative;
+  padding-right: 26px;
+}
+.variant-box[data-state="none"] {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  margin: 0;
+  display: block;
+}
+.variant-custom .variant-box[data-state="none"] {
+  position: static;
+}
+.variant-menu {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.variant-menu:hover,
+.variant-menu[aria-expanded="true"] {
+  background: var(--tag-bg);
+}
+.variant-pop {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  z-index: 5;
+  min-width: 220px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.variant-pop[hidden] {
+  display: none;
+}
+.variant-pop .variant-add {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+.variant-pop .variant-add:hover {
+  background: var(--tag-bg);
+}
 .variant-added {
   color: var(--l2);
 }

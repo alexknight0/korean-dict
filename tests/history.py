@@ -99,6 +99,9 @@ def main():
         # ...and it shows under the headwords even when there are headwords.
         page.goto(base + "#q=먹다다")
         page.wait_for_function("document.querySelector('.did-you-mean .hw')", timeout=30000)
+        # A y- left out (ㅕ → ㅓ): 어름 for 여름.
+        page.goto(base + "#q=어름")
+        page.wait_for_function("[...document.querySelectorAll('.did-you-mean .hw')].some(n => n.textContent === '여름')", timeout=30000)
         # Two similar letters changed (ㅌ→ㄷ and ㄱ→ㅋ).
         page.goto(base + "#q=틀기다")
         page.wait_for_function("[...document.querySelectorAll('#results .hw')].some(n => n.textContent === '들키다')", timeout=30000)

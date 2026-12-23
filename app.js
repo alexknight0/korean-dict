@@ -274,9 +274,21 @@ function paintVariant(box) {
   if (!on) return setChildren(box);
   if (!v) {
     const info = { gloss: box.dataset.gloss, detail: box.dataset.detail, pos: box.dataset.pos, custom: !!box.dataset.custom };
-    const add = el("button", { type: "button", class: "btn-small variant-add" }, "Learn this meaning separately");
-    add.addEventListener("click", () => run(() => Vocab.addVariant(lemma, sense, info), "Couldn't save"));
-    return setChildren(box, add, msg);
+    // Tucked away in a ⋮ menu at the meaning's top right (Alex: the button was too prominent under every meaning).
+    const add = el("button", { type: "button", class: "variant-add", role: "menuitem" }, "Learn this meaning separately");
+    add.addEventListener("click", () => {
+      menu.hidden = true;
+      run(() => Vocab.addVariant(lemma, sense, info), "Couldn't save");
+    });
+    const menu = el("div", { class: "variant-pop", role: "menu", hidden: true }, add);
+    const dots = el("button", { type: "button", class: "variant-menu", "aria-label": "More for this meaning", "aria-haspopup": "menu", title: "More" }, "⋮");
+    dots.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opening = menu.hidden;
+      for (const m of document.querySelectorAll(".variant-pop")) m.hidden = true; // one open at a time
+      menu.hidden = !opening;
+    });
+    return setChildren(box, dots, menu, msg);
   }
   const toggle = el(
     "span",
@@ -288,6 +300,12 @@ function paintVariant(box) {
   const remove = el("button", { type: "button", class: "link variant-remove", onclick: () => run(() => Vocab.removeVariant(lemma, sense), "Couldn't remove") }, "Remove");
   setChildren(box, el("span", { class: "variant-added" }, box.dataset.custom ? "“" + box.dataset.gloss + "”" : "Added as a separate word"), toggle, remove, msg);
 }
+
+// A tap anywhere else closes an open ⋮ menu.
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".variant-pop")) return;
+  for (const m of document.querySelectorAll(".variant-pop:not([hidden])")) m.hidden = true;
+});
 
 /** "Add my own meaning": a meaning the dictionary lacks, with its own variant (id c<hash of the text>). Lists the ones you added. */
 function customVariants(lemma) {

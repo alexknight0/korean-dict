@@ -837,7 +837,7 @@ def main():
         # signed in: one button per meaning that has an id and an English gloss
         ctx, page = new_page(browser, base, api, True, errors)
         page.goto(base + "#w=사과")
-        page.wait_for_selector(BOX + " .variant-add")
+        page.wait_for_selector(BOX + " .variant-add", state="attached")
         senses = page.eval_on_selector_all("#entry .variant-box", "els => els.map(e => e.dataset.sense)")
         assert all(re.fullmatch(r"(kr\d+\.\d+|od\d+)", x) for x in senses), senses
         assert any(x.startswith("kr") for x in senses), senses
@@ -847,6 +847,8 @@ def main():
         first = page.locator(BOX + " .variant-add").first
         sense = first.evaluate("b => b.closest('.variant-box').dataset.sense")
         gloss = first.evaluate("b => b.closest('.variant-box').dataset.gloss")
+        assert first.is_hidden()  # tucked in the ⋮ menu
+        page.click(f'#entry .variant-box[data-sense="{sense}"] .variant-menu')
         first.click()
         page.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-added')
         assert "Added as a separate word" in page.inner_text(f'#entry .variant-box[data-sense="{sense}"]')
@@ -873,14 +875,15 @@ def main():
         assert page2.get_attribute(f'#entry .variant-box[data-sense="{sense}"] [data-set=known]', "aria-pressed") == "true"
         assert page2.evaluate("JSON.parse(localStorage.getItem('korean-dict-variants')).rows.length") == 1
         page2.click(f'#entry .variant-box[data-sense="{sense}"] .variant-remove')
-        page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
+        page2.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add', state="attached")
         assert api.vdeletes == [("사과", sense)] and not api.variants, api.vdeletes
         ctx2.close()
         # the first device sees the removal on its next read (reload)
         page.reload()
-        page.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
+        page.wait_for_selector(f'#entry .variant-box[data-sense="{sense}"] .variant-add', state="attached")
         # a write the API refuses is rolled back with a message
         api.fail_variants = True
+        page.click(f'#entry .variant-box[data-sense="{sense}"] .variant-menu')
         page.click(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
         page.wait_for_function("(s) => document.querySelector(`#entry .variant-box[data-sense=\"${s}\"] .vocab-msg`)?.textContent === \"Couldn't save\"", arg=sense)
         assert page.locator(f'#entry .variant-box[data-sense="{sense}"] .variant-added').count() == 0 and not api.variants
