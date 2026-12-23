@@ -289,7 +289,7 @@ async function showStats() {
   const token = ++tipToken;
   const st = await Dict.stats().catch(() => null);
   if (!st || token !== tipToken || topKind !== "home") return;
-  const tip = pickHanjaTip(st, Vocab.all(), tipShift);
+  const tip = st.hj ? pickHanjaTip(st, Vocab.all(), tipShift) : null;
   if (!tip) return setTopInfo("home");
   const info = (await Dict.hanja([tip.ch]).catch(() => ({})))[tip.ch] || ["", ""];
   if (token !== tipToken || topKind !== "home") return;
@@ -685,7 +685,7 @@ async function search(q) {
       const have = new Set([...shown, ...baseRows.map((b) => b.row[0])]);
       await new Promise((r) => setTimeout(r, 350));
       if (token !== searchToken) return;
-      const sim = (await Dict.similar(key)).filter((x) => shownRow(x.row) && !have.has(x.row[0]));
+      const sim = (await Dict.similar(key, !shown.size)).filter((x) => shownRow(x.row) && !have.has(x.row[0]));
       if (token !== searchToken || !sim.length) return;
       sim.sort((x, y) => x.dist - y.dist || (y.row[3] ? 1 : 0) - (x.row[3] ? 1 : 0)); // closer spellings first, then learner words
       resultsEl.append(el("div", { class: "did-you-mean" }, el("h2", null, "Did you mean"), el("ul", { class: "results" }, sim.slice(0, 8).map(({ row: r }) => resultItem(r[0], r[1], r[2], r[3])))));
@@ -1320,7 +1320,7 @@ async function hanjaMine(ch) {
   const box = entryEl.querySelector(".hanja-mine");
   if (!box || !Vocab.active) return;
   const st = await Dict.stats().catch(() => null);
-  if (!st || !box.isConnected) return;
+  if (!st || !st.hj || !box.isConnected) return;
   const learning = [];
   const known = [];
   for (const [key, status] of Vocab.all()) {
@@ -1609,8 +1609,21 @@ function routeOnce() {
   lastRouted = location.href;
   route();
 }
-window.addEventListener("hashchange", routeOnce);
-window.addEventListener("popstate", routeOnce);
+// Android: the keyboard's dismiss (▼ / back) can also go back in history. While typing from the home page that is
+// the home page, which empties the box. A history step that arrives while the box still has the focus is taken as
+// the keyboard closing: the search is put back and the keyboard closed instead.
+function routeFromHistory() {
+  const was = lastRouted ? new URL(lastRouted).hash : "";
+  const toHome = location.hash === "" || location.hash === "#";
+  if (document.activeElement === input && was.startsWith("#q=") && toHome && location.href !== lastRouted) {
+    history.pushState(null, "", lastRouted);
+    input.blur();
+    return;
+  }
+  routeOnce();
+}
+window.addEventListener("hashchange", routeFromHistory);
+window.addEventListener("popstate", routeFromHistory);
 
 // ------------------------------------------------------------------ settings dialog
 

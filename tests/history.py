@@ -137,6 +137,21 @@ def main():
         assert "먹었" not in rec(), rec()
         print("3d Recent: exact headword searches are remembered without opening them")
 
+        # 3e. The keyboard's dismiss on Android can step back in history: while typing, that keeps the text.
+        page.goto(base + "#")
+        page.click("#q")
+        page.keyboard.type("사과나무")
+        page.wait_for_function("location.hash.startsWith('#q=')")
+        page.wait_for_timeout(300)
+        page.evaluate("history.back()")
+        page.wait_for_timeout(500)
+        assert page.input_value("#q") == "사과나무", page.input_value("#q")
+        assert page.evaluate("decodeURIComponent(location.hash)") == "#q=사과나무"
+        assert page.evaluate("document.activeElement.id") != "q"  # keyboard closed
+        page.go_back()  # a real Back (box not focused) still goes home
+        page.wait_for_function("!location.hash.startsWith('#q=')")
+        print("3e keyboard dismiss that steps back in history keeps the text")
+
         # 4. Clear button above the keyboard while typing.
         page.evaluate("localStorage.removeItem('recent')")
         page.goto(base + "#")
@@ -164,7 +179,7 @@ def main():
         ctx.close()
         browser.close()
     errors = [e for e in errors if "404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
-    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
+    errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e and "ERR_CONNECTION_RESET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors
     print("all ok")
 

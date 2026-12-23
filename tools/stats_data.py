@@ -1,5 +1,6 @@
 """Data for the home page hanja tip (a hanja in one of your learning words that is also in words you know). Writes
-<repo>/data/stats.json.gz:
+<repo>/data/tip.json.gz (renamed from stats.json.gz when the hanja came back: data files are cached by name and
+build date, so a changed file needs a new name unless the whole dictionary is rebuilt):
 
   {"lv": {"초": [keys], "중": [keys], "고": [keys]},   # keys of words at each level (best level of the page)
    "hj": {key: "音음樂악"}}                             # the word's hanja, each followed by its reading in this word
@@ -17,7 +18,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import build  # noqa: E402  (to_key, HAN, LEVEL_SCORE, write_json)
 
 IN = os.path.join(build.DEFAULT_IN, "krdict.jsonl")
-OUT = os.path.join(build.DEFAULT_OUT, "stats.json.gz")
+OUT = os.path.join(build.DEFAULT_OUT, "tip.json.gz")
 
 
 def main():

@@ -175,20 +175,28 @@ const Dict = (() => {
     return [...out];
   }
 
+  /** Runs `fn` over `items`, at most `n` at a time (the spellings tried for "Did you mean" can be hundreds of small
+      requests; all at once they crowd out the search itself). */
+  async function inBatches(items, fn, n = 12) {
+    let i = 0;
+    const worker = async () => {
+      while (i < items.length) await fn(items[i++]);
+    };
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  }
+
   /** Index rows of dictionary words spelled almost like `key`: [{row, spelling, dist}], dist 1 (one similar
       jamo changed) or 2. Two changes are only tried when one change finds fewer than 5 words. Used when
       a search finds nothing. */
-  async function similar(key) {
+  async function similar(key, pairs = true) {
     const rows = new Map();
     const add = (r, spelling, dist) => r && !rows.has(r[0]) && rows.set(r[0], { row: r, spelling, dist });
-    await Promise.all(
-      similarSpellings(key).map(async (spelling) => {
-        add(await row(spelling).catch(() => null), spelling, 1);
-        if (Array.from(spelling).length >= 2) for (const b of await baseForms(spelling).catch(() => [])) add(b.row, spelling, 1);
-      })
-    );
-    if (rows.size < 5) {
-      await Promise.all(similarSpellings(key, true).map(async (spelling) => add(await row(spelling).catch(() => null), spelling, 2)));
+    await inBatches(similarSpellings(key), async (spelling) => {
+      add(await row(spelling).catch(() => null), spelling, 1);
+      if (Array.from(spelling).length >= 2) for (const b of await baseForms(spelling).catch(() => [])) add(b.row, spelling, 1);
+    });
+    if (pairs && rows.size < 5) { // (two changes: up to ~500 spellings, so only when the search found nothing)
+      await inBatches(similarSpellings(key, true), async (spelling) => add(await row(spelling).catch(() => null), spelling, 2));
     }
     return [...rows.values()];
   }
@@ -231,7 +239,7 @@ const Dict = (() => {
       Loaded once, only when signed in (tools/stats_data.py makes it). */
   async function stats() {
     await init();
-    return load("stats.json.gz");
+    return load("tip.json.gz"); // (a new name when its contents change: data is cached by name + build date)
   }
 
   /** Hanja data {char: [readings "낙 락", English meaning]} for the given characters. */
