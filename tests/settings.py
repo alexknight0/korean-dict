@@ -182,8 +182,8 @@ def main():
         page.wait_for_selector("#results ul.results li a")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
         quick.locator(".q-ask").click()
-        page.wait_for_selector("#chat:not([hidden])")  # Ask AI opened the chat, with the text in its box
-        assert page.input_value(".chat-input") == "먹"
+        page.wait_for_selector("#chat:not([hidden])")  # Ask AI opened the chat, with the search text offered
+        assert page.inner_text(".chat-prompt-chip") == "“먹”"
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
         page.unroute("https://www.gstatic.com/**")

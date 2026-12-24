@@ -247,7 +247,10 @@ def main():
         page.evaluate("localStorage.removeItem('korean-dict-chats')")
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
-        # Ask AI sends nothing: your text is in the message box; the context goes with your first message.
+        # Ask AI sends nothing: your text is offered on the left; using it fills the box and the context goes with
+        # your first message.
+        page.evaluate("const f = document.querySelector('.chat-input'); f.value = ''; f.dispatchEvent(new Event('input'))")
+        page.click(".chat-prompt-chip")
         assert page.input_value(".chat-input") == "사랑"
         assert page.locator(".chat-msg.context").count() == 0  # the context is sent, not shown
         page.wait_for_timeout(300)

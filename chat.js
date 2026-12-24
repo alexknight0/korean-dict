@@ -188,7 +188,31 @@ const chatUI = (() => {
   });
   const historyBtn = barBtn("cb-history", "Conversation history", ICON_HISTORY, () => toggleHistory());
   const newBtn = barBtn("cb-new", "New chat", ICON_NEW, () => newChat());
-  const fabs = el("div", { class: "chat-fabs", onpointerdown: (e) => e.preventDefault() }, el("div", { class: "chat-fabs-in" }, historyBtn, newBtn, backBtn));
+  // "“먹엇다”": what was in the dictionary's search box when you came here, on the left. Tapping it puts that text in
+  // the message box (replacing what is there); the box otherwise keeps your own draft (Alex: going back and forth
+  // between the dictionary and the chat should not throw away what you were writing).
+  const promptChip = el("button", { type: "button", class: "chat-prompt-chip", hidden: true });
+  let promptChipText = "";
+  let promptChipUse = null; // what to do besides filling the box (the context prompt for a new chat)
+  promptChip.addEventListener("click", () => {
+    field.value = promptChipText;
+    grow();
+    saveDraft();
+    if (promptChipUse) promptChipUse();
+    hidePromptChip();
+  });
+  function showPromptChip(text, use) {
+    promptChipText = text;
+    promptChipUse = use;
+    setChildren(promptChip, "“" + text + "”");
+    promptChip.title = "Use “" + text + "” from the search box";
+    promptChip.hidden = !text || field.value.trim() === text.trim();
+  }
+  function hidePromptChip() {
+    promptChip.hidden = true;
+    promptChipUse = null;
+  }
+  const fabs = el("div", { class: "chat-fabs", onpointerdown: (e) => e.preventDefault() }, promptChip, el("div", { class: "chat-fabs-in" }, historyBtn, newBtn, backBtn));
   const log = el("div", { class: "chat-log", "aria-live": "polite" });
   const historyEl = el("div", { class: "chat-history", hidden: true });
   const field = el("textarea", {
@@ -209,6 +233,7 @@ const chatUI = (() => {
     const focused = document.activeElement === field; // don't open the keyboard if it wasn't open
     field.value = "";
     grow();
+    saveDraft();
     if (focused) field.focus();
   });
   const form = el("form", { class: "chat-form", onsubmit: (e) => (e.preventDefault(), send(field.value)) }, field, clearBtn, sendBtn);
@@ -237,7 +262,20 @@ const chatUI = (() => {
     field.style.overflowY = want > MAX_FIELD ? "auto" : "hidden";
     clearBtn.hidden = !field.value;
   };
-  field.addEventListener("input", grow);
+  // The draft survives closing the chat (and a reload); sending empties it.
+  const DRAFT_KEY = "korean-dict-chat-draft";
+  function saveDraft() {
+    try {
+      if (field.value) localStorage.setItem(DRAFT_KEY, field.value);
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch {}
+  }
+  try { field.value = localStorage.getItem(DRAFT_KEY) || ""; } catch {}
+  field.addEventListener("input", () => {
+    grow();
+    saveDraft();
+    if (!promptChip.hidden && field.value.trim() === promptChipText.trim()) hidePromptChip();
+  });
 
   // ---------------------------------------------------------------- rendering
   const HANGUL = /[\uac00-\ud7a3]+/g;
@@ -392,7 +430,8 @@ const chatUI = (() => {
 
   /** Quick buttons. "spell": a new chat about the page underneath, opened with the prompt, sent at
       once. "ask": the same chat, but nothing is sent: your text is put in the message box and the
-      context prompt is sent along with your message, not shown). */
+      context prompt is sent along with your message, not shown); the message box keeps your draft and the search
+      text is offered as a button on the left. */
   function askAbout(mode, query, focus = false) {
     if (busy) return;
     const ctx = pageContext();
@@ -407,13 +446,14 @@ const chatUI = (() => {
       if (latest) {
         current = latest;
         current.ctx = ctx;
-        if (!latest.messages.length && query) current.preamble = { label: label(query), text: prompt(query) };
-      } else {
-        current = freshChat(ctx);
-        if (query) current.preamble = { label: label(query), text: prompt(query) };
-      }
+      } else current = freshChat(ctx);
       showConversation();
-      field.value = query;
+      // Your draft stays; the search text is offered on the left. Using it in a chat with no messages yet also
+      // sends the Ask AI context prompt along with the first message.
+      const conv = current;
+      showPromptChip(query, () => {
+        if (query && !conv.messages.length) conv.preamble = { label: label(query), text: prompt(query) };
+      });
       grow();
       if (focus) field.focus(); // only when you were typing (keyboard up); otherwise no keyboard
       return;
@@ -464,6 +504,7 @@ const chatUI = (() => {
   }
   function hide() {
     panel.hidden = true;
+    hidePromptChip();
     pushed = false;
     document.body.classList.remove("chat-open");
     if (focusOnClose) input.focus();
@@ -507,6 +548,8 @@ const chatUI = (() => {
     current.messages.push({ role: "user", text, ...(label ? { label } : {}) });
     field.value = "";
     grow();
+    saveDraft();
+    hidePromptChip();
     field.blur(); // close the keyboard once a message is sent
     persist();
     if (current.messages.length === 1) {

@@ -1103,6 +1103,29 @@ body.chat-open {
   height: 0;
   z-index: 3;
 }
+.chat-prompt-chip {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  max-width: calc(100% - 100px);
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--accent-bg);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.chat-prompt-chip[hidden] {
+  display: none;
+}
 .chat-fabs-in {
   position: absolute;
   right: 12px;
