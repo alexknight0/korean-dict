@@ -88,6 +88,21 @@ const CHAT_SYSTEM =
 const CHAT_MAX_TOKENS = 2000;
 const CHAT_HISTORY_LIMIT = 30; // messages sent with each request
 
+/** Gemini requires the user and model to take turns, starting with the user. A stopped or failed
+    reply leaves an empty model message or two user messages in a row, so drop the empty ones and
+    merge neighbours with the same role. */
+export function chatContents(history) {
+  const contents = [];
+  for (const m of history) {
+    if (!m.text || !m.text.trim()) continue;
+    const last = contents.at(-1);
+    if (last && last.role === m.role) last.parts[0].text += "\n\n" + m.text;
+    else contents.push({ role: m.role, parts: [{ text: m.text }] });
+  }
+  while (contents.length && contents[0].role !== "user") contents.shift();
+  return contents;
+}
+
 /** Streams Gemini's reply to a conversation. `history`: [{role: "user"|"model", text}],
     `context`: what the user is looking at on the page (may be ""). Calls onText(fullTextSoFar)
     as the reply arrives. Falls through GEMINI_MODELS like generate() when a model is
@@ -95,7 +110,7 @@ const CHAT_HISTORY_LIMIT = 30; // messages sent with each request
 export async function chatStream(history, context, key, onText, onRetry = () => {}, stopSignal = null, instructions = "") {
   const base = instructions.trim() || CHAT_SYSTEM; // the user's own prompt (Settings), else the default
   const system = context ? `${base}\n\nThe user is currently looking at this page of the dictionary:\n${context}` : base;
-  const contents = history.slice(-CHAT_HISTORY_LIMIT).map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  const contents = chatContents(history.slice(-CHAT_HISTORY_LIMIT));
   let lastError = null;
   for (const [i, model] of GEMINI_MODELS.entries()) {
     if (lastError) onRetry("Gemini is busy, trying another model…");

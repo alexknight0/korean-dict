@@ -1103,29 +1103,6 @@ body.chat-open {
   height: 0;
   z-index: 3;
 }
-.chat-prompt-chip {
-  position: absolute;
-  left: 12px;
-  bottom: 10px;
-  max-width: calc(100% - 100px);
-  height: 42px;
-  padding: 0 14px;
-  border: 1px solid var(--accent-bg);
-  border-radius: 8px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font: inherit;
-  font-size: 0.92rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-  cursor: pointer;
-}
-.chat-prompt-chip[hidden] {
-  display: none;
-}
 .chat-fabs-in {
   position: absolute;
   right: 12px;
@@ -1617,6 +1594,7 @@ h2 a.link {
 #quick-bar .q-right {
   margin-left: auto;
   display: flex;
+  align-items: flex-end;
   gap: 8px;
   flex: none;
 }
@@ -1626,6 +1604,18 @@ h2 a.link {
   justify-content: center;
   width: 46px;
   padding: 0;
+}
+/* "✦ 먹엇다": sends what is in the search box to Gemini; stacked above the ✦ button */
+#quick-bar .q-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+#quick-bar .q-send {
+  max-width: min(70vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #quick-bar .q-ask svg {
   width: 20px;

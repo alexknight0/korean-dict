@@ -154,7 +154,7 @@ def main():
         # while typing: Spellcheck, Ask AI and Clear float at the bottom (just above the keyboard)
         quick = page.locator("#quick-bar")
         assert quick.is_visible()
-        assert [t.strip() for t in quick.locator("button:visible").all_text_contents()] == ["Clear", ""]
+        assert [t.strip() for t in quick.locator("button:visible").all_text_contents()] == ["Clear", "✦ 먹", ""]
         qb = quick.bounding_box()
         assert abs(qb["y"] + qb["height"] - 834) < 2, qb
         page.keyboard.press("Enter")  # blur: bar drops to the bottom
@@ -182,8 +182,7 @@ def main():
         page.wait_for_selector("#results ul.results li a")
         page.route("https://www.gstatic.com/**", lambda r: r.abort())  # no real sign-in from the test
         quick.locator(".q-ask").click()
-        page.wait_for_selector("#chat:not([hidden])")  # Ask AI opened the chat, with the search text offered
-        assert page.inner_text(".chat-prompt-chip") == "“먹”"
+        page.wait_for_selector("#chat:not([hidden])")  # Ask AI opened the chat
         page.go_back()
         page.wait_for_selector("#chat", state="hidden")
         page.unroute("https://www.gstatic.com/**")

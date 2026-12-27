@@ -58,6 +58,7 @@ def main():
     base = serve()
     errors = []
     calls = []  # (url, request json)
+    held = []  # Gemini requests left unanswered
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
@@ -76,7 +77,9 @@ def main():
             calls.append((req.url, body))
             if req.headers.get("x-goog-api-key") == "bad":
                 return route.fulfill(status=400, json={"error": {"message": "API key not valid. Please pass a valid API key."}})
-            if "gemini-3.1-flash-lite" in req.url and body["contents"][-1]["parts"][0]["text"] == "overload":
+            if body["contents"][-1]["parts"][0]["text"].endswith("hold"):
+                return held.append(route)  # answered later (or never): lets the test press Stop first
+            if "gemini-3.1-flash-lite" in req.url and body["contents"][-1]["parts"][0]["text"].endswith("overload"):
                 return route.fulfill(status=503, json={"error": {"message": "high demand"}})
             page.wait_for_timeout(200)
             route.fulfill(body=sse("**먹다** means ", "to eat.\n- 밥을 먹다\n- 약을 먹다"), content_type="text/event-stream")
@@ -243,19 +246,10 @@ def main():
         page.wait_for_selector('#results[data-query="사랑"]', state="attached")
         page.wait_for_function("!document.querySelector('#chat.busy')")
         n = len(calls)
-        # With no earlier conversation the ✦ button starts a new one, with your Ask AI context prompt.
-        page.evaluate("localStorage.removeItem('korean-dict-chats')")
-        page.click("#quick-bar [data-mode=ask]")
+        # The button above ✦ sends the search text with your Ask AI context prompt.
+        page.click(".q-send")
         page.wait_for_selector("#chat", state="visible")
-        # Ask AI sends nothing: your text is offered on the left; using it fills the box and the context goes with
-        # your first message.
-        page.evaluate("const f = document.querySelector('.chat-input'); f.value = ''; f.dispatchEvent(new Event('input'))")
-        page.click(".chat-prompt-chip")
-        assert page.input_value(".chat-input") == "사랑"
         assert page.locator(".chat-msg.context").count() == 0  # the context is sent, not shown
-        page.wait_for_timeout(300)
-        assert len(calls) == n
-        page.click(".chat-send")
         for _ in range(50):
             if len(calls) > n:
                 break
@@ -305,6 +299,30 @@ def main():
         assert page.evaluate("localStorage.getItem('korean-dict-chat-empty')") is None  # it became a normal saved chat
         assert len(json.loads(page.evaluate("localStorage.getItem('korean-dict-chats')"))) == n_saved + 1
         print("7/7 the empty new chat is kept (one only) and reopened")
+
+        # 8. Stop before any words arrive, then send again: Gemini still gets alternating turns.
+        page.click('[aria-label="New chat"]')
+        type_in(page, "please hold")
+        page.click(".chat-send")
+        page.wait_for_function("document.querySelector('#chat.busy')")
+        page.wait_for_timeout(300)
+        page.click(".chat-send")  # Stop
+        page.wait_for_function("!document.querySelector('#chat.busy')")
+        n = len(calls)
+        type_in(page, "second question")
+        page.click(".chat-send")
+        page.wait_for_function("!document.querySelector('#chat.busy')")
+        assert len(calls) > n
+        roles = [c["role"] for c in calls[-1][1]["contents"]]
+        assert roles[0] == "user" and all(a != b for a, b in zip(roles, roles[1:])), roles
+        assert all(c["parts"][0]["text"].strip() for c in calls[-1][1]["contents"])
+        assert page.locator(".chat-msg .error").count() == 0
+        print("8/8 stop then ask again")
+        for r in held:
+            try:
+                r.abort()
+            except Exception:
+                pass
         browser.close()
     errors = [e for e in errors if "503" not in e]  # the fake overload
     errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings

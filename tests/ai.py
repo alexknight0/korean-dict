@@ -98,7 +98,9 @@ def main():
         page.wait_for_selector("#results .hint, #results ul.results")
         assert page.locator(".ask-ai").count() == 0 and page.locator("#results h2", has_text="Ask AI").count() == 0
         quick = page.locator("#quick-bar button:visible")
-        assert [t.strip() for t in quick.all_text_contents()] == ["Clear", ""], quick.all_text_contents()  # Spellcheck moved into the list
+        assert [t.strip() for t in quick.all_text_contents()] == ["Clear", "✦ 먹엇다", ""], quick.all_text_contents()  # Spellcheck moved into the list
+        send_box, ask_box = page.locator(".q-send").bounding_box(), page.locator(".q-ask").bounding_box()
+        assert send_box["y"] + send_box["height"] <= ask_box["y"] and abs(send_box["x"] + send_box["width"] - ask_box["x"] - ask_box["width"]) < 1  # just above ✦
         opt = page.locator("#results ul.options .opt-spell")
         assert opt.count() == 1 and opt.inner_text().strip() == "✦ Spellcheck", opt.all_inner_texts()  # just the title: no repeat of your text
         ask = page.locator(".q-ask").bounding_box()
@@ -128,69 +130,61 @@ def main():
         page.wait_for_function("location.hash.startsWith('#q=')")
         print("3/4 click through to a word")
 
-        # 4. Ask AI from another search: nothing is sent, your text is in the box and the context is the first message.
+        # 4. ✦ from another search: the chat opens, nothing is sent and nothing from the search box is used.
         page.goto(base + "#q=갑분싸")
         page.wait_for_selector("#results .hint, #results ul.results")
         n = len(gemini)
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
-        # The search text is offered on the left, not put in the box; tapping it fills the box.
-        assert page.input_value(".chat-input") == "" and page.inner_text(".chat-prompt-chip") == "“갑분싸”"
-        page.click(".chat-prompt-chip")
-        assert page.input_value(".chat-input") == "갑분싸" and page.locator(".chat-prompt-chip").is_hidden()
+        assert page.input_value(".chat-input") == "" and page.locator(".chat-prompt-chip").count() == 0
         assert page.evaluate("document.activeElement !== document.querySelector('.chat-input')")  # keyboard wasn't up: not focused
-        assert page.locator(".chat-msg.context").count() == 0 and len(gemini) == n  # context is sent, not shown
+        assert len(gemini) == n
         # The ✦ button goes to your most recent conversation (the Spellcheck one from step 2), not a new chat.
         assert page.locator(".chat-msg.user").first.inner_text() == "Spellcheck 먹엇다"
-        page.click(".chat-send")
-        page.wait_for_function("document.querySelectorAll('.chat-msg.user').length === 2 && !document.querySelector('#chat.busy')")
-        contents = gemini[-1]["contents"]
-        assert [c["role"] for c in contents] == ["user", "model", "user"], contents
-        assert contents[-1]["parts"][0]["text"] == "갑분싸", contents[-1]
-        # Tapping Ask AI part way through typing uses everything typed so far, not the last search.
-        # Back with the box not focused: the dictionary's search box isn't focused either.
-        page.evaluate("document.querySelector('.chat-input').blur()")
-        page.click(".cb-back")
-        page.wait_for_selector("#chat", state="hidden")
-        assert page.evaluate("document.activeElement.id !== 'q'")
-        # Back with the box focused (keyboard up): the search box gets the focus.
-        page.click("#quick-bar [data-mode=ask]")
-        page.wait_for_selector("#chat", state="visible")
-        page.focus(".chat-input")
-        page.click(".cb-back")
-        page.wait_for_selector("#chat", state="hidden")
-        page.wait_for_function("document.activeElement.id === 'q'")
-        page.evaluate("document.querySelector('#q').blur()")
-        page.goto(base + "#")
-        page.click("#q")
-        page.keyboard.type("is there a way to fix this")
-        page.click("#quick-bar [data-mode=ask]")  # before the search for the text has caught up
-        page.wait_for_selector("#chat", state="visible")
-        assert page.inner_text(".chat-prompt-chip") == "“is there a way to fix this”", page.inner_text(".chat-prompt-chip")
-        page.click(".chat-prompt-chip")
-        assert page.input_value(".chat-input") == "is there a way to fix this", page.input_value(".chat-input")
-        assert ":" not in page.inner_text(".chat-title")  # not "Search: is there a way…"
-        assert page.evaluate("document.activeElement === document.querySelector('.chat-input')")  # was typing: keyboard stays up
-        page.click(".chat-send")
-        page.wait_for_function("document.activeElement !== document.querySelector('.chat-input')")  # keyboard closed on send
-        # The message box keeps your draft across trips to the dictionary; the new search is only offered.
+        # Your draft stays in the box, across trips to the dictionary and reloads.
         page.fill(".chat-input", "my half-written question")
         page.dispatch_event(".chat-input", "input")
         page.evaluate("document.querySelector('.chat-input').blur()")
         page.click(".cb-back")
         page.wait_for_selector("#chat", state="hidden")
+        assert page.evaluate("document.activeElement.id !== 'q'")
         page.goto(base + "#q=사과")
         page.wait_for_selector('#results[data-query="사과"]', state="attached")
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
-        assert page.input_value(".chat-input") == "my half-written question" and page.inner_text(".chat-prompt-chip") == "“사과”"
-        page.reload()  # the draft survives a reload too
+        assert page.input_value(".chat-input") == "my half-written question"
+        page.reload()
         page.click("#quick-bar [data-mode=ask]")
         page.wait_for_selector("#chat", state="visible")
         assert page.input_value(".chat-input") == "my half-written question"
-        page.click(".chat-prompt-chip")  # replaces the draft
-        assert page.input_value(".chat-input") == "사과"
-        print("4/4 Ask AI: search text offered, draft kept, context with the first message, whole typed text")
+        # Back with the box focused (keyboard up): the search box gets the focus.
+        page.focus(".chat-input")
+        page.click(".cb-back")
+        page.wait_for_selector("#chat", state="hidden")
+        page.wait_for_function("document.activeElement.id === 'q'")
+        page.evaluate("document.querySelector('#q').blur()")
+
+        # 5. The button above ✦ sends what you typed (all of it, before the search catches up) in a new chat.
+        page.goto(base + "#")
+        page.click("#q")
+        assert page.locator(".q-send").is_hidden()  # nothing typed: no button
+        page.keyboard.type("is there a way to fix this")
+        assert page.inner_text(".q-send") == "✦ is there a way to fix this"
+        assert "prompt-like" in page.get_attribute(".q-send", "class")
+        n = len(gemini)
+        page.click(".q-send")
+        page.wait_for_selector("#chat", state="visible")
+        page.wait_for_function("document.querySelectorAll('.chat-msg.user').length === 1 && !document.querySelector('#chat.busy')")
+        assert page.inner_text(".chat-msg.user") == "is there a way to fix this"
+        assert len(gemini) == n + 1
+        contents = gemini[-1]["contents"]
+        assert len(contents) == 1 and contents[0]["role"] == "user", contents  # a new chat
+        sent = contents[0]["parts"][0]["text"]
+        assert sent.startswith('I searched my Korean') and sent.endswith("\n\nis there a way to fix this"), sent  # context prompt + your text
+        assert ":" not in page.inner_text(".chat-title")  # not "Search: is there a way…"
+        assert page.input_value(".chat-input") == "my half-written question"  # your draft is untouched
+        page.wait_for_function("document.activeElement !== document.querySelector('.chat-input')")  # keyboard closed on send
+        print("4/4 ✦ opens the chat as it is; 5/5 the button above sends the typed text")
         browser.close()
     errors = [e for e in errors if "status of 404" not in e and "ERR_SOCKET" not in e]  # missing index shards while guessing spellings
     assert not errors, errors

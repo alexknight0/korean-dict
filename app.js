@@ -1727,8 +1727,8 @@ input.addEventListener("blur", () => setTimeout(updateBar, 0));
 // interactive-widget=resizes-content), and sit above the search bar over a search list when
 // the keyboard is closed. Pressing one keeps focus, so the keyboard stays open for Clear.
 const quickBar = $("#quick-bar");
-const quickAsk = quickBar.querySelector('[data-mode="ask"]');
 const quickClear = $("#clear-input");
+const quickSend = quickBar.querySelector('[data-mode="send"]');
 
 /** Does the text read like a message to an AI (a question or a few words) more than a dictionary
     lookup? Then the Ask AI button gets an outline. */
@@ -1751,7 +1751,14 @@ function syncQuick() {
   quickBar.hidden = chatOpen;
   quickClear.hidden = !input.value || !(typing || hasQuery);
   quickBar.classList.toggle("above-bar", !typing && settings.bottomBar);
-  quickAsk.classList.toggle("prompt-like", looksLikePrompt(input.value));
+  quickSend.classList.toggle("prompt-like", looksLikePrompt(input.value));
+  // Something typed: a button above ✦ sends it to Gemini in one tap (shown when Clear is).
+  quickSend.hidden = !text || !(typing || hasQuery);
+  if (text) {
+    quickSend.textContent = "✦ " + text;
+    quickSend.title = "Ask Gemini “" + text + "”";
+    quickSend.setAttribute("aria-label", "Ask Gemini " + text);
+  }
 }
 input.addEventListener("focus", syncQuick);
 input.addEventListener("blur", () => setTimeout(rememberPending, 0)); // closing the keyboard settles on it
