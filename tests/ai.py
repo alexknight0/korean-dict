@@ -100,7 +100,7 @@ def main():
         quick = page.locator("#quick-bar button:visible")
         assert [t.strip() for t in quick.all_text_contents()] == ["Clear", "✦ 먹엇다", ""], quick.all_text_contents()  # Spellcheck moved into the list
         send_box, ask_box = page.locator(".q-send").bounding_box(), page.locator(".q-ask").bounding_box()
-        assert send_box["y"] + send_box["height"] <= ask_box["y"] and abs(send_box["x"] + send_box["width"] - ask_box["x"] - ask_box["width"]) < 1  # just above ✦
+        assert abs(send_box["y"] - ask_box["y"]) < 1 and send_box["x"] + send_box["width"] <= ask_box["x"]  # same row, left of ✦
         opt = page.locator("#results ul.options .opt-spell")
         assert opt.count() == 1 and opt.inner_text().strip() == "✦ Spellcheck", opt.all_inner_texts()  # just the title: no repeat of your text
         ask = page.locator(".q-ask").bounding_box()

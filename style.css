@@ -1594,7 +1594,7 @@ h2 a.link {
 #quick-bar .q-right {
   margin-left: auto;
   display: flex;
-  align-items: flex-end;
+  min-width: 0;
   gap: 8px;
   flex: none;
 }
@@ -1605,15 +1605,9 @@ h2 a.link {
   width: 46px;
   padding: 0;
 }
-/* "✦ 먹엇다": sends what is in the search box to Gemini; stacked above the ✦ button */
-#quick-bar .q-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
 #quick-bar .q-send {
-  max-width: min(70vw, 420px);
+  min-width: 0;
+  max-width: 60vw;
   overflow: hidden;
   text-overflow: ellipsis;
 }
