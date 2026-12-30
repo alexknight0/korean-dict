@@ -227,9 +227,9 @@ function vocabBox(key, display, fresh) {
       box.pending = false;
       box.fresh = s === "learning" && was !== "learning"; // newly learning: the transient control
       box.priorityDismissed = false;
-    } catch {
+    } catch (err) {
       box.pending = false;
-      msg.textContent = "Couldn't save";
+      saveFailed("Couldn't save", err);
     }
     paintBox(box);
   };
@@ -302,8 +302,8 @@ async function addPriorityRow(box, fresh) {
     try {
       cur = { priority: await Vocab.setPriority(display, n), auto: false };
       paint();
-    } catch {
-      msg.textContent = "Couldn't save priority"; // the old value stays
+    } catch (err) {
+      saveFailed("Couldn't save the priority", err); // the old value stays
     }
     open();
   };
@@ -345,8 +345,8 @@ function paintVariant(box) {
     msg.textContent = "";
     try {
       await fn();
-    } catch {
-      msg.textContent = failed;
+    } catch (err) {
+      saveFailed(failed, err);
     }
   };
   if (!on) return setChildren(box);
@@ -384,6 +384,28 @@ function paintVariant(box) {
 }
 
 /** An inline "are you sure" row appended to `host`: Delete runs `onYes` (a failure shows `failed` and keeps the row), Cancel removes it and calls `onCancel`. */
+// ------------------------------------------------------------------ "Couldn't save" banner
+// A failed vocabulary write shows a banner at the top with the reason (Alex, 2026-12-31: a bare "Couldn't save"
+// next to the button didn't say why; that day the cause was Cloudflare's daily D1 write limit).
+const saveBanner = $("#save-banner");
+let saveBannerTimer = 0;
+const SAVE_BANNER_MS = 15000;
+function saveFailed(title, err) {
+  console.warn(title, err);
+  clearTimeout(saveBannerTimer);
+  setChildren(
+    saveBanner,
+    el("div", { class: "sb-text" }, el("strong", null, title), el("span", null, Vocab.failReason(err))),
+    el("button", { type: "button", class: "sb-close", "aria-label": "Dismiss", onclick: hideSaveBanner }, "✕")
+  );
+  saveBanner.hidden = false;
+  saveBannerTimer = setTimeout(hideSaveBanner, SAVE_BANNER_MS);
+}
+function hideSaveBanner() {
+  clearTimeout(saveBannerTimer);
+  saveBanner.hidden = true;
+}
+
 function askConfirm(host, text, onYes, onCancel, failed) {
   const msg = el("span", { class: "vocab-msg", role: "status" });
   const yes = el("button", { type: "button", class: "btn-small confirm-yes" }, "Delete");
@@ -395,9 +417,9 @@ function askConfirm(host, text, onYes, onCancel, failed) {
     msg.textContent = "";
     try {
       await onYes();
-    } catch {
+    } catch (err) {
       yes.disabled = no.disabled = false;
-      msg.textContent = failed;
+      saveFailed(failed, err);
     }
   });
   host.append(row);
@@ -428,9 +450,9 @@ function customVariants(lemma) {
       try {
         await Vocab.addVariant(lemma, Vocab.customSense(text), { gloss: text, custom: true });
         form.replaceWith(open);
-      } catch {
+      } catch (err) {
         save.disabled = false;
-        msg.textContent = "Couldn't save";
+        saveFailed("Couldn't save", err);
       }
     });
     open.replaceWith(form);
@@ -666,9 +688,9 @@ function addWordRow(q) {
       msg.textContent = "";
       try {
         await onSave(box.value.trim());
-      } catch {
+      } catch (err) {
         save.disabled = false;
-        msg.textContent = "Couldn't save";
+        saveFailed("Couldn't save", err);
       }
     });
     return { form, box };
@@ -710,7 +732,7 @@ function addWordRow(q) {
           setChildren(li, btn);
         },
         () => { remove.hidden = false; },
-        "Couldn't remove. Try again"
+        "Couldn't remove"
       );
     });
     setChildren(

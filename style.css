@@ -1921,3 +1921,49 @@ ol.senses > li:has(> .variant-box[data-state="none"]),
   .pr-chips { gap: 2px; }
   .pr-chip { min-width: 26px; }
 }
+
+/* "Couldn't save" + the reason, at the top of the screen (a failed vocabulary write) */
+#save-banner {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
+  box-sizing: border-box;
+  z-index: 30; /* above the chat too */
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 8px 10px 14px;
+  border: 1px solid #b4532a;
+  border-left: 4px solid #f87171;
+  border-radius: 8px;
+  background: #3a1f1a;
+  color: #fde2dc;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+#save-banner[hidden] {
+  display: none;
+}
+#save-banner .sb-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#save-banner strong {
+  color: #fca5a5;
+}
+#save-banner .sb-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}

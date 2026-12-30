@@ -221,6 +221,34 @@ const Vocab = (() => {
     return fetch(API + path, { ...init, headers: { ...(init.headers || {}), Authorization: "Bearer " + t } });
   }
 
+  /** The Error for a failed write, with `reason`: a sentence saying why, for the "Couldn't save" banner.
+      res null = no sign-in token. Reads the API's {error, reason, resets_at} body when there is one. */
+  async function writeError(res) {
+    const err = new Error(res ? "HTTP " + res.status : "signed out");
+    if (!res) {
+      err.reason = "You're signed out. Sign in again (open the chat) and try again.";
+      return err;
+    }
+    const body = await res.json().catch(() => ({}));
+    err.status = res.status;
+    if ((body.reason === "write_limit" || body.reason === "read_limit") && Number.isFinite(body.resets_at)) {
+      const at = new Date(body.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      err.reason = `The vocabulary database has used up today's free ${body.reason === "write_limit" ? "writes" : "reads"} (Cloudflare free tier). Saving works again at ${at}.`;
+    } else if (res.status === 401) err.reason = "Your sign-in has expired. Reload the page and try again.";
+    else if (res.status === 403) err.reason = "This Google account isn't allowed to change the vocabulary.";
+    else if (res.status >= 500) err.reason = `The vocabulary server had an error (HTTP ${res.status}${body.error ? ": " + body.error : ""}).`;
+    else err.reason = `The vocabulary server refused it (HTTP ${res.status}${body.error ? ": " + body.error : ""}).`;
+    return err;
+  }
+
+  /** A sentence saying why a write failed (any error: API, offline, ...). */
+  function failReason(err) {
+    if (err?.reason) return err.reason;
+    if (err instanceof TypeError || (typeof navigator !== "undefined" && navigator.onLine === false))
+      return "Couldn't reach the vocabulary server. Check your connection and try again.";
+    return err?.message ? `Something went wrong (${err.message}).` : "Something went wrong.";
+  }
+
   /** GET /effective with probably_known (dropped for good when the API refuses it). `extra` is appended to the query. */
   async function effGet(extra) {
     let res = await call("/effective?lang=ko" + (noPk ? "" : "&probably_known=1") + extra);
@@ -431,7 +459,7 @@ const Vocab = (() => {
         method,
         ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, at: Date.now() }) } : {}),
       });
-      if (!res || (!res.ok && !(method === "DELETE" && res.status === 404))) throw new Error(res ? "HTTP " + res.status : "signed out");
+      if (!res || (!res.ok && !(method === "DELETE" && res.status === 404))) throw await writeError(res);
       if (res.ok && method === "PUT") {
         const b = await res.json().catch(() => null);
         if (b && b.variant && variantRows.has(k)) variantRows.set(k, b.variant);
@@ -486,6 +514,7 @@ const Vocab = (() => {
     mine(key) { return active && marked.has(key); },
     /** Why the word has its status ("family of 공부", ...): "" when unknown, unavailable or on failure. */
     reason,
+    failReason,
     /** Adds a word or phrase of your own (one the dictionary may not have): when the API has no row for it
         yet, it is saved as learning; when it has one, nothing changes. Resolves {added, lemma}. */
     async addWord(display, note = "") {
@@ -493,7 +522,7 @@ const Vocab = (() => {
       if (!lemma) throw new Error("nothing to add");
       looked.delete(lemma); // ask the API now, not the saved answer
       const row = await this.lookup(display);
-      if (!row) throw new Error("couldn't reach the API");
+      if (!row) throw Object.assign(new Error("couldn't reach the API"), { reason: "Couldn't reach the vocabulary server to check the word. Check your connection and try again." });
       if (row.exists && row.status !== "ignored") return { added: false, lemma, note: row.note || "" };
       await this.set(display, "learning", note);
       return { added: true, lemma, note };
@@ -564,7 +593,7 @@ const Vocab = (() => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ source: SOURCE, at: Date.now() }),
         });
-        if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
+        if (!res || !res.ok) throw await writeError(res);
         for (const k of [...variantRows.keys()]) if (k.startsWith(vkey(lemma, ""))) variantRows.delete(k); // its separate meanings went with it
         rebuild();
         save();
@@ -640,7 +669,7 @@ const Vocab = (() => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ priority: n, source: SOURCE, at: Date.now() }),
       });
-      if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
+      if (!res || !res.ok) throw await writeError(res);
       const b = await res.json().catch(() => ({}));
       return Number.isInteger(b.priority) ? b.priority : n;
     },
@@ -672,7 +701,7 @@ const Vocab = (() => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status, source: SOURCE, at, ...(typeof note === "string" ? { note } : {}) }),
         });
-        if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
+        if (!res || !res.ok) throw await writeError(res);
         const body = await res.json();
         entry.done = Date.now();
         if (body.word) words.set(lemma, { status: body.word.status, inferred: !!body.word.inferred, at: body.word.updated_at });

@@ -146,8 +146,8 @@ class FakeApi:
             self.vgets.append(path)
             rows = sorted(self.variants.values(), key=lambda r: (r["lemma"], r["sense"]))
             return reply(200, {"lang": "ko", "variants": rows, "now": self.clock})
-        if self.fail_variants:
-            return reply(500, {"error": "x"})
+        if self.fail_variants:  # the API's answer when D1's free daily writes are used up
+            return reply(503, {"error": "used up", "reason": "write_limit", "resets_at": 1798675200000})
         parts = path.split("?")[0].split("/")  # ["", "variants", lemma, sense]
         lemma, sense = unquote(parts[2]), parts[3]
         self.clock += 1000
@@ -401,8 +401,11 @@ def main():
             assert page.locator("#results li .hw").count() > 0
             page.goto(base + "#w=가다")
             page.wait_for_selector("#entry .vocab-box button")
-            page.click(LEARN)  # the write fails: rolled back, message shown
-            page.wait_for_selector(".vocab-msg:not(:empty)")
+            page.click(LEARN)  # the write fails: rolled back, banner with the reason shown
+            page.wait_for_selector("#save-banner:not([hidden])")
+            reason = page.inner_text("#save-banner")
+            assert "Couldn't save" in reason and ("connection" in reason if mode == "down" else "HTTP 500" in reason), (mode, reason)
+            page.click("#save-banner .sb-close")
             assert page.get_attribute("#entry .vocab-box [data-set=known]", "aria-pressed") == "true"
             page.goto(base + "#q=가다")
         print("5/17 API unreachable / 500: cached markers, search fine, failed save rolled back")
@@ -844,7 +847,11 @@ def main():
         api.fail_delete = True
         page.click(".add-word .remove-word")
         page.click(".add-word .confirm-yes")
-        page.wait_for_function("document.querySelector('.add-word .confirm-row .vocab-msg')?.textContent === \"Couldn't remove. Try again\"")
+        page.wait_for_selector("#save-banner:not([hidden])")
+        btext = page.inner_text("#save-banner")
+        assert "Couldn't remove" in btext and "server had an error (HTTP 500: x)" in btext, btext
+        page.click("#save-banner .sb-close")
+        assert page.locator("#save-banner").is_hidden()
         assert page.locator(".add-word .vocab-box").count() == 1 and "자체 휴강" in api.db, "a failing DELETE leaves the word shown as added"
         api.fail_delete = False
         page.click(".add-word .confirm-yes")
@@ -935,7 +942,11 @@ def main():
         api.fail_variants = True
         page.click(f'#entry .variant-box[data-sense="{sense}"] .variant-menu')
         page.click(f'#entry .variant-box[data-sense="{sense}"] .variant-add')
-        page.wait_for_function("(s) => document.querySelector(`#entry .variant-box[data-sense=\"${s}\"] .vocab-msg`)?.textContent === \"Couldn't save\"", arg=sense)
+        page.wait_for_selector("#save-banner:not([hidden])")
+        btext = page.inner_text("#save-banner")
+        assert "Couldn't save" in btext and "used up today's free writes" in btext and "Saving works again at" in btext, btext
+        page.screenshot(path="/tmp/korean-dict-save-banner.png")
+        page.click("#save-banner .sb-close")
         assert page.locator(f'#entry .variant-box[data-sense="{sense}"] .variant-added').count() == 0 and not api.variants
         api.fail_variants = False
         ctx.close()
