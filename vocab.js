@@ -51,6 +51,7 @@ const Vocab = (() => {
   let learningAt = null; // Promise<Map key -> when it became learning>, for the home page hanja tip (once a session)
   const viaOf = new Map(); // lemma -> the `via` of its last single-word read ("reviews" = probably known through reviews)
   let noPk = false; // the API has no probably_known support (learned this session): stop asking
+  let noPriority = false; // GET /priority-default answered 404 (an API without learning priorities): the priority control stays hidden
   let noDelay = false; // POST /words/<lemma>/delay is missing (404): stop calling it
   let now = 0; // the API's clock at the last ?since= sync
   let effNow = 0; // ... and at the last /effective read
@@ -606,6 +607,42 @@ const Vocab = (() => {
         })());
       }
       return looked.get(lemma);
+    },
+    /** The learning priority to show for a word: {priority 1..10, auto} (auto = the computed default, not chosen by Alex), or null
+        when signed out, the API has no priorities (404 on /priority-default, remembered for the session) or anything fails.
+        Reads the stored value from the word's row first (it may be one Alex chose), else GET /priority-default. */
+    async priorityInfo(display) {
+      const lemma = lemmaOf(display);
+      if (!active || noPriority || !lemma) return null;
+      const enc = encodeURIComponent(lemma);
+      try {
+        const res = await call(`/words/${enc}?lang=ko`);
+        if (res && res.ok) {
+          const w = (await res.json()).word || {};
+          if (Number.isInteger(w.priority)) return { priority: w.priority, auto: w.priority_source !== "user" };
+        }
+        const def = await call(`/priority-default?lemma=${enc}`);
+        if (!def) return null;
+        if (def.status === 404) { noPriority = true; return null; }
+        if (!def.ok) return null;
+        const p = (await def.json()).priority;
+        return Number.isInteger(p) ? { priority: p, auto: true } : null;
+      } catch {
+        return null;
+      }
+    },
+    /** Saves a chosen priority (1..10): PUT /words/<lemma>/priority. Resolves the saved number; rejects on any failure
+        (the caller keeps the old value). */
+    async setPriority(display, n) {
+      const lemma = lemmaOf(display);
+      const res = await call(`/words/${encodeURIComponent(lemma)}/priority?lang=ko`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priority: n, source: SOURCE, at: Date.now() }),
+      });
+      if (!res || !res.ok) throw new Error(res ? "HTTP " + res.status : "signed out");
+      const b = await res.json().catch(() => ({}));
+      return Number.isInteger(b.priority) ? b.priority : n;
     },
     /** Sets a word's status (and, when `note` is a string, its note). Updates the list at once; rolls back and
         rejects if the API refuses. */

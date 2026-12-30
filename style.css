@@ -1864,3 +1864,66 @@ ol.senses > li:has(> .variant-box[data-state="none"]),
 .confirm-text { flex: 1 1 100%; font-size: 0.9rem; }
 .confirm-yes { background: var(--danger, #c05a52); border-color: var(--danger, #c05a52); color: #fff; }
 .confirm-yes:disabled, .confirm-no:disabled { opacity: 0.5; }
+
+/* Learning priority (1..10): a quiet row under the status toggle. Fresh = right after marking a word learning: it
+   fades by itself to a dimmed "Priority N" pill (tap to open again) and never blocks anything. */
+.priority-row {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 0.85rem;
+  transition: opacity 0.6s;
+}
+.pr-label {
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  cursor: default;
+}
+.pr-label b { color: var(--fg); }
+.pr-auto {
+  font-size: 0.75rem;
+  margin-left: 2px;
+  padding: 0 6px;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+}
+.pr-chips { display: inline-flex; gap: 3px; flex-wrap: nowrap; }
+.pr-chip {
+  font: inherit;
+  font-size: 0.8rem;
+  min-width: 28px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+}
+.pr-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #0b0d0b;
+  font-weight: 600;
+}
+.pr-msg { color: var(--l3); }
+.pr-x {
+  font: inherit;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  padding: 2px 8px;
+  margin-left: auto;
+}
+.priority-row.faded { opacity: 0.5; }
+.priority-row.faded .pr-chips,
+.priority-row.faded .pr-x { display: none; }
+.priority-row.faded .pr-label { cursor: pointer; text-decoration: underline dotted; }
+@media (max-width: 400px) {
+  .pr-chips { gap: 2px; }
+  .pr-chip { min-width: 26px; }
+}

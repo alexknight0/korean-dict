@@ -214,28 +214,105 @@ function paintMarker(node) {
 
 /** Unknown / Learning / Known: a three-way toggle beside the word (null when signed out). */
 const VOCAB_ORDER = ["unknown", "learning", "known"];
-function vocabBox(key, display) {
+function vocabBox(key, display, fresh) {
   if (!Vocab.active) return null;
   const box = el("div", { class: "vocab-box", "data-vkey": key, "data-display": display, role: "group", "aria-label": "Word status" });
   const msg = el("span", { class: "vocab-msg", role: "status" });
   const save = async (s) => {
     msg.textContent = "";
+    const was = Vocab.status(box.dataset.vkey);
+    box.pending = true; // the priority control waits until the status is saved
     try {
       await Vocab.set(display, s);
+      box.pending = false;
+      box.fresh = s === "learning" && was !== "learning"; // newly learning: the transient control
+      box.priorityDismissed = false;
     } catch {
+      box.pending = false;
       msg.textContent = "Couldn't save";
     }
+    paintBox(box);
   };
   const buttons = VOCAB_ORDER.map((s) => el("button", { type: "button", "data-set": s, onclick: () => save(s) }, VOCAB_LABEL[s]));
   setChildren(box, el("span", { class: "seg" }, ...buttons), msg);
+  box.fresh = !!fresh;
   paintBox(box);
   return box;
 }
 
 function paintBox(box) {
   const st = Vocab.status(box.dataset.vkey) || "unknown"; // unmarked words read as unknown
-  for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
+  for (const b of box.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
   box.dataset.s = st;
+  const row = box.querySelector(".priority-row");
+  if (st !== "learning") { row?.remove(); return; }
+  if (!row && !box.pending && !box.priorityDismissed && !box.priorityLoading) {
+    const fresh = box.fresh;
+    box.fresh = false;
+    box.priorityLoading = true;
+    addPriorityRow(box, fresh);
+  }
+}
+
+// ------------------------------------------------------------------ learning priority
+// A learning word has a priority 1..10 (10 = studied first) in the vocab API. Marking a word learning stays one action
+// and is saved without one (the API fills the computed default); right after, a small non-blocking row shows the value
+// ("auto" while it is the default) with ten chips. It fades by itself (dimmed and collapsed to "Priority N", one tap
+// opens it again) and never asks for anything. On an entry page of a learning word the same row stays, so it can be
+// changed later. An API without the priority routes (404) shows nothing.
+
+const PRIORITY_FADE_MS = Number(window.PRIORITY_FADE_MS) || 6000; // window.PRIORITY_FADE_MS overrides it (tests)
+
+async function addPriorityRow(box, fresh) {
+  const display = box.dataset.display;
+  const info = await Vocab.priorityInfo(display);
+  box.priorityLoading = false;
+  if (!info) return;
+  if (box.dataset.s !== "learning" || box.querySelector(".priority-row")) return;
+  let cur = info;
+  let timer = null;
+  const val = el("b", { class: "pr-val" });
+  const auto = el("span", { class: "pr-auto", title: "Chosen automatically from how common the word is" }, "auto");
+  const msg = el("span", { class: "pr-msg", role: "status" });
+  const label = el("button", { type: "button", class: "pr-label", "aria-expanded": "true", onclick: () => open() }, "Priority ", val, " ", auto);
+  const chips = el("span", { class: "pr-chips", role: "group", "aria-label": "Priority, 1 to 10" });
+  for (let n = 1; n <= 10; n++) {
+    chips.append(el("button", { type: "button", class: "pr-chip", "data-p": String(n), onclick: () => choose(n) }, String(n)));
+  }
+  const row = el("div", { class: "priority-row", "data-mode": fresh ? "fresh" : "steady" }, label, chips, msg);
+  const paint = () => {
+    val.textContent = String(cur.priority);
+    auto.hidden = !cur.auto;
+    for (const c of chips.children) c.setAttribute("aria-pressed", String(Number(c.dataset.p) === cur.priority));
+  };
+  const open = () => {
+    clearTimeout(timer);
+    row.classList.remove("faded");
+    label.setAttribute("aria-expanded", "true");
+    if (fresh) timer = setTimeout(fade, PRIORITY_FADE_MS);
+  };
+  const fade = () => {
+    if (row.matches(":hover, :focus-within")) { timer = setTimeout(fade, PRIORITY_FADE_MS); return; } // not while it is in use
+    row.classList.add("faded");
+    label.setAttribute("aria-expanded", "false");
+  };
+  const choose = async (n) => {
+    msg.textContent = "";
+    clearTimeout(timer);
+    try {
+      cur = { priority: await Vocab.setPriority(display, n), auto: false };
+      paint();
+    } catch {
+      msg.textContent = "Couldn't save priority"; // the old value stays
+    }
+    open();
+  };
+  if (fresh) {
+    row.append(el("button", { type: "button", class: "pr-x", "aria-label": "Dismiss priority", title: "Dismiss", onclick: () => { clearTimeout(timer); box.priorityDismissed = true; row.remove(); } }, "×"));
+  }
+  paint();
+  box.append(row);
+  if (fresh) timer = setTimeout(fade, PRIORITY_FADE_MS);
 }
 
 // ------------------------------------------------------------------ separate meanings
@@ -644,7 +721,7 @@ function addWordRow(q) {
         el("span", { class: "added-head" }, el("span", { class: "ai-title" }, display), remove),
         el("span", { class: "gloss" }, added ? "Added to your words as learning" : "Already in your words"),
         noteLine,
-        vocabBox(key, display)
+        vocabBox(key, display, added)
       )
     );
   };
