@@ -221,16 +221,19 @@ function vocabBox(key, display, fresh) {
   const save = async (s) => {
     msg.textContent = "";
     const was = Vocab.status(box.dataset.vkey);
-    box.pending = true; // the priority control waits until the status is saved
+    // Newly learning: the transient priority row, shown at once (loading) while the status saves.
+    box.fresh = s === "learning" && was !== "learning";
+    box.priorityDismissed = false;
+    const saving = Vocab.set(display, s);
+    box.saving = saving; // the priority row waits for it before asking for the default
+    paintBox(box);
     try {
-      await Vocab.set(display, s);
-      box.pending = false;
-      box.fresh = s === "learning" && was !== "learning"; // newly learning: the transient control
-      box.priorityDismissed = false;
+      await saving;
     } catch (err) {
-      box.pending = false;
+      box.fresh = false;
       saveFailed("Couldn't save", err);
     }
+    if (box.saving === saving) box.saving = null;
     paintBox(box);
   };
   const buttons = VOCAB_ORDER.map((s) => el("button", { type: "button", "data-set": s, onclick: () => save(s) }, VOCAB_LABEL[s]));
@@ -244,12 +247,28 @@ function paintBox(box) {
   const st = Vocab.status(box.dataset.vkey) || "unknown"; // unmarked words read as unknown
   for (const b of box.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.set === st));
   box.dataset.s = st;
-  const row = box.querySelector(".priority-row");
-  if (st !== "learning") { row?.remove(); return; }
-  if (!row && !box.pending && !box.priorityDismissed && !box.priorityLoading) {
+  // The priority row sits after the box, not inside it: inside, its full width pushed the toggle onto its own line.
+  const row = box.priorityRow?.isConnected ? box.priorityRow : null;
+  if (st !== "learning") {
+    row?.remove();
+    box.priorityRow = null;
+    return;
+  }
+  if (!row && !box.priorityDismissed && !box.isConnected) {
+    // Built but not on the page yet (the row goes after the box): add it as soon as the box is inserted.
+    if (!box.paintQueued) {
+      box.paintQueued = true;
+      queueMicrotask(() => {
+        box.paintQueued = false;
+        if (box.isConnected) paintBox(box);
+        else requestAnimationFrame(() => box.isConnected && paintBox(box));
+      });
+    }
+    return;
+  }
+  if (!row && !box.priorityDismissed) {
     const fresh = box.fresh;
     box.fresh = false;
-    box.priorityLoading = true;
     addPriorityRow(box, fresh);
   }
 }
@@ -263,29 +282,30 @@ function paintBox(box) {
 
 const PRIORITY_FADE_MS = Number(window.PRIORITY_FADE_MS) || 6000; // window.PRIORITY_FADE_MS overrides it (tests)
 
+/** Shows the row at once (greyed out, spinner, chips disabled) and fills it in when the priority arrives:
+    after the status is saved (box.saving) the API has the computed default. No priority (old API, failure, or the
+    word is no longer learning): the row goes away again. */
 async function addPriorityRow(box, fresh) {
   const display = box.dataset.display;
-  const info = await Vocab.priorityInfo(display);
-  box.priorityLoading = false;
-  if (!info) return;
-  if (box.dataset.s !== "learning" || box.querySelector(".priority-row")) return;
-  let cur = info;
+  let cur = null;
   let timer = null;
   const val = el("b", { class: "pr-val" });
-  const auto = el("span", { class: "pr-auto", title: "Chosen automatically from how common the word is" }, "auto");
+  const spin = el("span", { class: "pr-spin", "aria-label": "Loading" });
+  const auto = el("span", { class: "pr-auto", title: "Chosen automatically from how common the word is", hidden: true }, "auto");
   const msg = el("span", { class: "pr-msg", role: "status" });
-  const label = el("button", { type: "button", class: "pr-label", "aria-expanded": "true", onclick: () => open() }, "Priority ", val, " ", auto);
-  const chips = el("span", { class: "pr-chips", role: "group", "aria-label": "Priority, 1 to 10" });
+  const label = el("button", { type: "button", class: "pr-label", "aria-expanded": "true", onclick: () => open() }, "Learning Priority ", val, spin, " ", auto);
+  const chips = el("span", { class: "pr-chips", role: "group", "aria-label": "Learning Priority, 1 to 10" });
   for (let n = 1; n <= 10; n++) {
-    chips.append(el("button", { type: "button", class: "pr-chip", "data-p": String(n), onclick: () => choose(n) }, String(n)));
+    chips.append(el("button", { type: "button", class: "pr-chip", "data-p": String(n), disabled: true, onclick: () => choose(n) }, String(n)));
   }
-  const row = el("div", { class: "priority-row", "data-mode": fresh ? "fresh" : "steady" }, label, chips, msg);
+  const row = el("div", { class: "priority-row loading", "data-mode": fresh ? "fresh" : "steady", "aria-busy": "true" }, label, chips, msg);
   const paint = () => {
     val.textContent = String(cur.priority);
     auto.hidden = !cur.auto;
     for (const c of chips.children) c.setAttribute("aria-pressed", String(Number(c.dataset.p) === cur.priority));
   };
   const open = () => {
+    if (!cur) return;
     clearTimeout(timer);
     row.classList.remove("faded");
     label.setAttribute("aria-expanded", "true");
@@ -310,9 +330,35 @@ async function addPriorityRow(box, fresh) {
   if (fresh) {
     row.append(el("button", { type: "button", class: "pr-x", "aria-label": "Dismiss priority", title: "Dismiss", onclick: () => { clearTimeout(timer); box.priorityDismissed = true; row.remove(); } }, "×"));
   }
-  paint();
-  box.append(row);
-  if (fresh) timer = setTimeout(fade, PRIORITY_FADE_MS);
+  const ready = (info) => {
+    const first = !cur;
+    cur = info;
+    row.classList.remove("loading");
+    row.removeAttribute("aria-busy");
+    spin.remove();
+    for (const c of chips.children) c.disabled = false;
+    paint();
+    if (first && fresh) timer = setTimeout(fade, PRIORITY_FADE_MS);
+  };
+  box.priorityRow = row;
+  box.after(row);
+  // Seen before on this device: the number shows at once; the API's answer below corrects it if it changed.
+  // Just marked learning: the cache was cleared and the save's answer usually carries the new default.
+  const cached = Vocab.cachedPriority(display);
+  if (cached) ready(cached);
+  const gone = () => !row.isConnected || box.priorityRow !== row;
+  const saving = box.saving;
+  if (saving) await saving.catch(() => {});
+  if (gone()) return;
+  const fromSave = saving ? Vocab.cachedPriority(display) : null;
+  const info = box.dataset.s !== "learning" ? null : fromSave || (await Vocab.priorityInfo(display));
+  if (gone()) return;
+  if (box.dataset.s !== "learning" || (!info && !cached)) {
+    row.remove();
+    if (box.priorityRow === row) box.priorityRow = null;
+    return;
+  }
+  if (info && (!cur || info.priority !== cur.priority || info.auto !== cur.auto)) ready(info);
 }
 
 // ------------------------------------------------------------------ separate meanings

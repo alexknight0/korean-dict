@@ -25,6 +25,8 @@ const Vocab = (() => {
   const CACHE = "korean-dict-vocab"; // old explicit list (the fallback cache)
   const CACHE_EFF = "korean-dict-vocab-eff"; // {now, at, cursor, rules, pk, words: [[lemma, status]]} (older: {now, at, lists})
   const CACHE_VAR = "korean-dict-variants"; // {at, rows: [{lemma, sense, gloss, detail, pos, status, custom}]}
+  const CACHE_PRIO = "korean-dict-priority"; // {lemma: [priority, auto 1|0]}: shown at once, then checked with the API
+  const PRIO_KEEP = 2000; // newest entries kept
   const SOURCE = "korean-dict";
   const OVERLAP_MS = 5000; // re-read a little before the last sync time (the API says to)
   const REFRESH_MS = 60000; // fallback (?since=): at most one background refresh a minute
@@ -174,7 +176,32 @@ const Vocab = (() => {
     }
   }
 
+  // Learning priorities seen before, so the row shows the number straight away (on reopen too) instead of after
+  // the sign-in token and one or two API reads.
+  let prio = null;
+  function prioMap() {
+    if (!prio) {
+      prio = new Map();
+      try { for (const [l, v] of Object.entries(JSON.parse(localStorage.getItem(CACHE_PRIO) || "{}"))) prio.set(l, v); } catch {}
+    }
+    return prio;
+  }
+  function rememberPriority(lemma, priority, auto) {
+    if (!Number.isInteger(priority)) return;
+    const m = prioMap();
+    m.delete(lemma); // re-insert: newest last
+    m.set(lemma, [priority, auto ? 1 : 0]);
+    while (m.size > PRIO_KEEP) m.delete(m.keys().next().value);
+    try { localStorage.setItem(CACHE_PRIO, JSON.stringify(Object.fromEntries(m))); } catch {}
+  }
+
+  function forgetPriority(lemma) {
+    if (prioMap().delete(lemma)) try { localStorage.setItem(CACHE_PRIO, JSON.stringify(Object.fromEntries(prio))); } catch {}
+  }
+
   function clear() {
+    try { localStorage.removeItem(CACHE_PRIO); } catch {}
+    prio = null;
     active = false;
     words = new Map();
     byKey = new Map();
@@ -640,6 +667,12 @@ const Vocab = (() => {
     /** The learning priority to show for a word: {priority 1..10, auto} (auto = the computed default, not chosen by Alex), or null
         when signed out, the API has no priorities (404 on /priority-default, remembered for the session) or anything fails.
         Reads the stored value from the word's row first (it may be one Alex chose), else GET /priority-default. */
+    /** The last priority seen for this word ({priority, auto}) from this device's cache, or null. Instant. */
+    cachedPriority(display) {
+      if (!active || noPriority) return null;
+      const v = prioMap().get(lemmaOf(display));
+      return v ? { priority: v[0], auto: !!v[1] } : null;
+    },
     async priorityInfo(display) {
       const lemma = lemmaOf(display);
       if (!active || noPriority || !lemma) return null;
@@ -648,14 +681,20 @@ const Vocab = (() => {
         const res = await call(`/words/${enc}?lang=ko`);
         if (res && res.ok) {
           const w = (await res.json()).word || {};
-          if (Number.isInteger(w.priority)) return { priority: w.priority, auto: w.priority_source !== "user" };
+          if (Number.isInteger(w.priority)) {
+            const auto = w.priority_source !== "user";
+            rememberPriority(lemma, w.priority, auto);
+            return { priority: w.priority, auto };
+          }
         }
         const def = await call(`/priority-default?lemma=${enc}`);
         if (!def) return null;
         if (def.status === 404) { noPriority = true; return null; }
         if (!def.ok) return null;
         const p = (await def.json()).priority;
-        return Number.isInteger(p) ? { priority: p, auto: true } : null;
+        if (!Number.isInteger(p)) return null;
+        rememberPriority(lemma, p, true);
+        return { priority: p, auto: true };
       } catch {
         return null;
       }
@@ -671,7 +710,9 @@ const Vocab = (() => {
       });
       if (!res || !res.ok) throw await writeError(res);
       const b = await res.json().catch(() => ({}));
-      return Number.isInteger(b.priority) ? b.priority : n;
+      const saved = Number.isInteger(b.priority) ? b.priority : n;
+      rememberPriority(lemma, saved, false);
+      return saved;
     },
     /** Sets a word's status (and, when `note` is a string, its note). Updates the list at once; rolls back and
         rejects if the API refuses. */
@@ -684,6 +725,7 @@ const Vocab = (() => {
         viaReviews = viaOf.get(lemma) === "reviews";
       }
       looked.delete(lemma);
+      forgetPriority(lemma); // a new status can mean a new default; the PUT's answer brings it
       if (status === "learning" || byKey.get(keyOf(lemma))?.status === "learning") learningAt = null;
       const before = words.get(lemma);
       const beforeOwn = own.get(lemma);
@@ -705,6 +747,7 @@ const Vocab = (() => {
         const body = await res.json();
         entry.done = Date.now();
         if (body.word) words.set(lemma, { status: body.word.status, inferred: !!body.word.inferred, at: body.word.updated_at });
+        if (Number.isInteger(body.word?.priority)) rememberPriority(lemma, body.word.priority, body.word.priority_source !== "user"); // the API filled the default
         rebuild();
         save();
         changed();

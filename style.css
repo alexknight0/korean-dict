@@ -1913,6 +1913,18 @@ ol.senses > li:has(> .variant-box[data-state="none"]),
   padding: 2px 8px;
   margin-left: auto;
 }
+.priority-row.loading .pr-chips { opacity: 0.4; }
+.pr-spin {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  vertical-align: -1px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: pr-spin 0.8s linear infinite;
+}
+@keyframes pr-spin { to { transform: rotate(360deg); } }
 .priority-row.faded { opacity: 0.5; }
 .priority-row.faded .pr-chips,
 .priority-row.faded .pr-x { display: none; }
