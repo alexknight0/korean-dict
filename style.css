@@ -896,6 +896,13 @@ ul.hanja-chars .hz {
   font-size: 1.1rem;
   min-width: 1.2em;
 }
+/* inside a word, under its spelling */
+.hanja-word.inline {
+  margin: 2px 0 8px;
+}
+.hanja-word.inline:empty {
+  min-height: 1.4em; /* room while the meanings load, so the page doesn't jump much */
+}
 /* each character links to the words written with it (#h=) */
 ul.hanja-chars a.hz {
   color: var(--accent);

@@ -814,6 +814,15 @@ def main():
         assert "Already in your words" in page.inner_text(".add-word")
         assert page.get_attribute(".add-word [data-set=known]", "aria-pressed") == "true"  # the status set on the first device
         assert "own decision" in page.inner_text(".add-word .note-line")  # and the meaning
+        # The normal search lists it too, under "Your words", with its meaning; a tap opens its added box.
+        page.goto(base + "#q=자체")
+        page.wait_for_selector(".your-words li a", timeout=5000)
+        yw = page.inner_text(".your-words")
+        assert "Your words" in yw and "자체 휴강" in yw, yw
+        page.wait_for_function("document.querySelector('.your-words .gloss').textContent.includes('own decision')")
+        assert page.locator(".your-words li").count() == 1  # dictionary words are not repeated there
+        page.click(".your-words li a")
+        page.wait_for_selector('#results[data-query="자체 휴강"] .add-word .vocab-box')
         # A word another app put in the API as unknown, which the dictionary doesn't have: the same added view.
         api.db["존맛탱"] = {"lemma": "존맛탱", "status": "unknown", "inferred": 0, "source": "smarter-subs", "updated_at": 5000}
         page.goto(base + "#q=존맛탱")

@@ -288,6 +288,7 @@ const PRIORITY_FADE_MS = Number(window.PRIORITY_FADE_MS) || 6000; // window.PRIO
 async function addPriorityRow(box, fresh) {
   const display = box.dataset.display;
   let cur = null;
+  let picked = false; // you chose a number in this row
   let timer = null;
   const val = el("b", { class: "pr-val" });
   const spin = el("span", { class: "pr-spin", "aria-label": "Loading" });
@@ -320,6 +321,7 @@ async function addPriorityRow(box, fresh) {
     msg.textContent = "";
     clearTimeout(timer);
     try {
+      picked = true;
       cur = { priority: await Vocab.setPriority(display, n), auto: false };
       paint();
     } catch (err) {
@@ -358,7 +360,8 @@ async function addPriorityRow(box, fresh) {
     if (box.priorityRow === row) box.priorityRow = null;
     return;
   }
-  if (info && (!cur || info.priority !== cur.priority || info.auto !== cur.auto)) ready(info);
+  // A number you picked meanwhile wins over this (older) answer.
+  if (info && !picked && (!cur || info.priority !== cur.priority || info.auto !== cur.auto)) ready(info);
 }
 
 // ------------------------------------------------------------------ separate meanings
@@ -1008,7 +1011,10 @@ async function search(q) {
       parts.push(el("ul", { class: "results" }, [...exact, ...rest].map((r) => resultItem(r[0], r[1], r[2], r[3]))));
     }
     if (!parts.length) parts.push(el("h2", null, "Headwords"), el("p", { class: "hint" }, "No results.")); // under its heading
+    const yours = el("div", { class: "your-words", hidden: true });
+    parts.push(yours);
     showResults(query, ...parts);
+    if (hangul) yourWords(yours, key, new Set([...shown, ...baseRows.map((b) => b.row[0])]), token);
     // "Did you mean": spellings with a similar-sounding letter changed (ㄷ/ㅌ, ㅗ/ㅓ...), always
     // under the headwords. Loaded after the list is shown, and only once typing has paused.
     if (hangul && Array.from(key).length >= 2) {
@@ -1023,6 +1029,32 @@ async function search(q) {
   } catch (err) {
     if (token === searchToken) showList(el("p", { class: "error" }, "Failed to load: " + err.message));
   }
+}
+
+/** "Your words": words and phrases in your vocabulary that this dictionary doesn't have (ones you added, or
+    another app did), whose spelling starts with the search, so they come up like headwords (Alex, 2027-01-02).
+    Each links to the search for it, which shows its added box (meaning, status, priority). */
+const YOUR_WORDS_SHOWN = 10;
+const YOUR_WORDS_CHECKED = 60; // candidates looked up in the index (cached shards) per search
+async function yourWords(host, key, shown, token) {
+  const cands = Vocab.prefixWords(key).filter((w) => !shown.has(w.key) && w.key !== key);
+  if (!cands.length) return;
+  // Shortest first, so the closest matches are checked; dictionary words are dropped (they show as headwords).
+  cands.sort((a, b) => a.key.length - b.key.length || a.key.localeCompare(b.key));
+  const checked = await Promise.all(cands.slice(0, YOUR_WORDS_CHECKED).map(async (w) => {
+    const r = await Dict.row(w.key).catch(() => null);
+    return r && shownRow(r) ? null : w; // shown as a headword already (a hidden 우리말샘 word counts as yours)
+  }));
+  if (token !== searchToken || !host.isConnected) return;
+  const mine = checked.filter(Boolean).slice(0, YOUR_WORDS_SHOWN);
+  if (!mine.length) return;
+  const items = mine.map((w) => {
+    const gloss = el("span", { class: "gloss" }, "Added by you");
+    Vocab.lookup(w.lemma).then((r) => r?.note && gloss.isConnected && (gloss.textContent = r.note)).catch(() => {});
+    return el("li", null, el("a", { href: "#q=" + encodeURIComponent(w.lemma) }, el("span", { class: "hw" }, w.lemma), vocabMarker(w.key), gloss));
+  });
+  setChildren(host, el("h2", null, "Your words"), el("ul", { class: "results" }, items));
+  host.hidden = false;
 }
 
 // ------------------------------------------------------------------ Ask AI
@@ -1087,7 +1119,7 @@ function askAI(query, mode, focus = false) {
 // examples, notes (먹다 -> 먹고, 먹어도; 춥다 -> 추운, 추워지다; 공부 -> 공부를). 우리말샘
 // examples already mark it with {braces} (<b>), which are left as they are.
 
-const HL_SKIP = "a, b, mark, button, h1, h2, h3, summary .hw, sup, .pron, .orig, .level, .tag, .pos, .ko-name, .ext, .src, .hanja";
+const HL_SKIP = "a, b, mark, button, h1, h2, h3, summary .hw, sup, .pron, .orig, .level, .tag, .pos, .ko-name, .ext, .src, .hanja, .hanja-word";
 const HANGUL_RUN = /[\uac00-\ud7a3]+/g;
 const initial = (ch) => Math.floor((ch.charCodeAt(0) - 0xac00) / 588); // 초성 of a syllable
 
@@ -1238,6 +1270,7 @@ function krSection(entries, naver, lemma) {
           playButton(e.sound),
           e.origin ? el("span", { class: "orig" }, e.origin) : null
         ),
+        hanjaInline(e.origin, e.w),
         e.note ? el("p", { class: "note" }, e.note) : null,
         el(
           "ol",
@@ -1362,6 +1395,7 @@ function odWord(w, i, count, key, open, lemma) {
       w.conj && w.conj.length ? el("span", { class: "conj" }, "Conjugation: " + [...w.conj, ...(w.abbr || [])].join(", ")) : null,
       w.origin ? el("span", { class: "orig" }, "Etymology: " + w.origin) : null
     ),
+    hanjaInline(typeof w.orig === "string" ? w.orig : (w.orig || []).map(([, o]) => o).join(""), display),
     groups.map((g) =>
       el("div", { class: "pos-group" }, hasPos(g.pos) ? el("p", { class: "pos", title: EN[g.pos] ? g.pos : null }, en(g.pos)) : null, el("ol", { class: "senses" }, g.senses.map((s) => odSense(s, lemma, g.pos))))
     )
@@ -1439,7 +1473,24 @@ function hanjaRow(item, table) {
   );
 }
 
-/** Hanja meanings (Unihan). The character data loads after the page renders. */
+/** The hanja of one word (entry / homonym), shown inside it, under its spelling (Alex, 2027-01-02: the
+    separate "Hanja meanings" section at the bottom didn't say which meaning each spelling belonged to).
+    Each character with its reading in this word and its English meaning; loads after the page renders. */
+function hanjaInline(text, word) {
+  if (!text || !HAN.test(text)) return null;
+  const box = el("div", { class: "hanja-word inline", "aria-label": "Hanja" });
+  const chars = Array.from(text).filter((c) => HAN.test(c));
+  Dict.hanja(chars)
+    .then((table) => {
+      const row = hanjaRow({ text, word }, table);
+      if (!row) return box.remove();
+      setChildren(box, row.querySelector("ul.hanja-chars"));
+    })
+    .catch(() => box.remove());
+  return box;
+}
+
+/** Hanja meanings (Unihan) as one section (no longer on entry pages; hanjaInline shows them per word). */
 function hanjaSection(page, key) {
   const items = hanjaItems(page, key);
   if (!items.length) return null;
@@ -1595,7 +1646,7 @@ async function showEntry(key) {
       naver,
       // 기초사전 is written for learners (English equivalents); 우리말샘 for native speakers.
       ...(() => {
-        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr, naverLinks("span"), Vocab.lemmaOf(display)) : null, hanjaSection(page, key)];
+        const enSections = [odShown ? rootSection(page, display) : null, kr.length ? krSection(kr, naverLinks("span"), Vocab.lemmaOf(display)) : null];
         const koSections = [odShown && od.length ? odSection(od, key, kr.length > 0, Vocab.lemmaOf(display)) : null];
         const both = enSections.some(Boolean) && koSections.some(Boolean);
         return [

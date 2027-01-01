@@ -180,9 +180,10 @@ def main():
         assert groups[0].startswith("For English readers") and groups[1].startswith("For Korean readers"), groups
         assert page.locator(".group.for-en .source.kr").count() == 1
         assert page.locator(".group.for-ko .source.od").count() == 1
-        first = page.locator(".hanja-word").first
-        assert first.locator(".hanja-head .hz").inner_text() == "音樂"
+        page.wait_for_selector(".source.kr .word .hanja-word li")
+        first = page.locator(".source.kr .word .hanja-word").first  # inside the 기초사전 entry it belongs to
         assert first.locator("li .rd").all_inner_texts() == ["음", "악"]
+        assert page.locator(".source.hanja").count() == 0  # no separate section at the bottom
         print("8/8 reader groups + hanja ok:", first.inner_text().replace("\n", " ")[:70])
 
         # the bottom search bar must stay on top of a group heading scrolled under it

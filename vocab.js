@@ -667,6 +667,21 @@ const Vocab = (() => {
     /** The learning priority to show for a word: {priority 1..10, auto} (auto = the computed default, not chosen by Alex), or null
         when signed out, the API has no priorities (404 on /priority-default, remembered for the session) or anything fails.
         Reads the stored value from the word's row first (it may be one Alex chose), else GET /priority-default. */
+    /** Words in your vocabulary whose key starts with `prefix` (keys without spaces): [{lemma, key, status}],
+        ignored ones left out. Includes words the dictionary doesn't have (ones you added). Instant, local. */
+    prefixWords(prefix) {
+      if (!active || !prefix) return [];
+      const out = new Map();
+      const lemmas = mode === "effective" && eff ? eff.keys() : words.keys();
+      for (const lemma of [...lemmas, ...own.keys()]) {
+        const key = keyOf(lemma);
+        if (!key.startsWith(prefix) || out.has(key)) continue;
+        const status = byKey.get(key)?.status;
+        if (!status || status === "ignored") continue;
+        out.set(key, { lemma, key, status });
+      }
+      return [...out.values()];
+    },
     /** The last priority seen for this word ({priority, auto}) from this device's cache, or null. Instant. */
     cachedPriority(display) {
       if (!active || noPriority) return null;
