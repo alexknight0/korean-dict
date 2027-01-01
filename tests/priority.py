@@ -70,7 +70,7 @@ class PrioApi(V.FakeApi):
         if req.method == "GET" and path.startswith("/words/") and "effective=1" not in path:
             lemma = unquote(path.split("?")[0].split("/words/")[1])
             if lemma in self.db:
-                return reply(200, {"lang": "ko", "word": self.word_with_priority(lemma)})
+                return reply(200, {"lang": "ko", **self.word_with_priority(lemma)})  # the real API answers the row itself
         return super().handle(route)
 
 

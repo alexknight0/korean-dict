@@ -695,7 +695,7 @@ const Vocab = (() => {
       try {
         const res = await call(`/words/${enc}?lang=ko`);
         if (res && res.ok) {
-          const w = (await res.json()).word || {};
+          const b = await res.json(); const w = b.word || b; // the API answers the row itself (older shape: {word})
           if (Number.isInteger(w.priority)) {
             const auto = w.priority_source !== "user";
             rememberPriority(lemma, w.priority, auto);
