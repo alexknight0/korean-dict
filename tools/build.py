@@ -256,10 +256,18 @@ def score(key, page, stdict_keys):
 
 
 def gloss(page):
+    # One English word per 기초사전 homonym, so a page with several shows them all in the search list
+    # (대사: "ambassador; line; important event"; Alex, 2027-01-02: only "ambassador" showed).
+    parts = []
     for e in page["kr"]:
         for sense in e.get("senses", []):
             if sense.get("en"):
-                return truncate(sense["en"][0][0], GLOSS_LEN)
+                g = sense["en"][0][0]
+                if g not in parts:
+                    parts.append(g)
+                break
+    if parts:
+        return truncate("; ".join(parts), GLOSS_LEN)
     for w in page["od"]:
         for sense in w["senses"]:
             if sense.get("def"):

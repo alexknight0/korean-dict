@@ -1,4 +1,4 @@
 // Set automatically by the pre-commit hook (~/projects/pages-common) on every commit.
 // update.js compares these with the live file on GitHub Pages to show whether an update is available.
-const VERSION = "2027-01-01T17:49:06Z";
+const VERSION = "2027-01-02T12:00:59Z";
 const VERSION_FILES = {"ai.js": "3179bacbc47e95744ec044066f8187aa32aeb35dc761c9715a3aefdc86b67091", "app.js": "68eb620adb85468f1b80c56375682764ff299bf7e8a92b67c84f6551ff3453e9", "chat.js": "9449d761554a53eb5cfafdbea36b38f86141a5e49ee20ca83e890c78b3ebbf65", "data.js": "573a84ca7686e5880e4148fb05da6289300cb4f3a63c20cbd73b930e1deec772", "deinflect.js": "dad9905eee6bfbe749f84a07b0eda5f3826e2a26036115511797005b84126c0b", "index.html": "88069a51aca148ba5d64f026303e140e05976c54bcc1f53c860330802f374938", "manifest.webmanifest": "6230851d7ea53e0b3d1de8d2bd2212d6af3ac918cc160adcb7f0a43f0ab8394e", "style.css": "42fc1085773a8d5bc9c8b88a95f07457bb4e79511fc4ceb27cda49475dd6531b", "sw.js": "4dbf9d9246d98b310810303676e636d42750c6c51d517cf8947b1422049f7f8b", "vocab.js": "cf836e3a90c2ccf3daae78cb95c677bc9ad47e8caabcf5711be69b42a71c090c"};
